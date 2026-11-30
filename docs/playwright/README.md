@@ -1,45 +1,59 @@
 # Playwright × runcode（分支 `playwright-1130`）
 
-本目录是 **设计与实施依据**。实现仓库：
-
-```text
-C:\Users\yyzxc\Desktop\Client-Platform\runcode-desktop
-分支：playwright-1130
-```
+本目录是 Playwright 隔离浏览器自动化的设计与执行依据。当前实现已从一期“单 loopback origin 试点”升级为“任意合法 HTTP(S)”。
 
 | 文档 | 用途 |
 |---|---|
-| **[分阶段执行手册.md](./分阶段执行手册.md)** | 施工顺序 P0–P6 + 门禁 |
-| [方案.md](./方案.md) | 一期总设计（单 origin 试点） |
-| **[升级方案-任意http(s).md](./升级方案-任意http(s).md)** | 二期：放开任意 http(s)（基本功能） |
-| [sidecar-协议.md](./sidecar-协议.md) | JSONL 协议 |
-| [试点页.md](./试点页.md) | 试点页说明（升级后变为可选样例） |
+| [分阶段执行手册.md](./分阶段执行手册.md) | 一期 P0–P6 历史 + 二期 U0–U4 升级记录 |
+| [方案.md](./方案.md) | 一期总设计（历史，单 origin 条款已被二期覆盖） |
+| [升级方案-任意http(s).md](./升级方案-任意http(s).md) | 二期可执行计划与验收矩阵 |
+| [sidecar-协议.md](./sidecar-协议.md) | 当前 JSONL 协议 |
+| [试点页.md](./试点页.md) | 离线回归样例（可选） |
 
-## 实施状态（一期）
+## 当前能力
 
-| 阶段 | 状态 |
-|---|---|
-| P0–P6 | **DONE**（2026-11-30） |
+- `browser_navigate` / `browser_snapshot` / `browser_click` / `browser_type` 四工具不变。
+- 任意 `http://` / `https://` host、port、内网地址和跨 origin redirect。
+- 拒绝 `file:`、`about:`、`data:` 页面导航、非法 URL 和 URL userinfo。
+- 每个 `sessionId + generation` 使用独立 sidecar 和 persistent profile。
+- 默认 headed；自动测试通过 `RUNCODE_PW_HEADLESS=1` 使用 headless。
+- 密码框、file input、登录墙、CAPTCHA 仍停止自动操作。
 
-代码落点：
+## 启用
 
-- `internal/desktop/browser_auto_config.go` — 开关/origin  
-- `internal/browserautotool/` — 四工具 + FakeSession + Driver  
-- `internal/browserautotool/sidecar/` — Node Playwright JSONL  
-- `internal/desktop/browser_auto.go` + `app.go` — ExtraTools 挂接与 Close 清理  
-- 前端 `tool-catalog.ts` / `tool-text.ts`  
-
-启用：
-
-- **测试版**（`./scripts/build-desktop.sh --test`）：默认开启，默认 origin `http://127.0.0.1:8765`，默认**有界面**；构建会把 sidecar 拷到 `bin/sidecar`，一般无需环境变量。
-- **正式版**：仍须显式环境变量（见下）。`RUNCODE_BROWSER_AUTO=0` 可在测试版强制关闭。
+测试版：
 
 ```powershell
-# 正式版 / 覆盖默认时：
-$env:RUNCODE_BROWSER_AUTO="1"
-$env:RUNCODE_BROWSER_ORIGIN="http://127.0.0.1:8765"
-# 无头（可选）：$env:RUNCODE_PW_HEADLESS="1"
-# 仅当 sidecar 不在 EXE 旁时：$env:RUNCODE_PW_SIDECAR_DIR="...\internal\browserautotool\sidecar"
+./scripts/build-desktop.sh --brand zhikai-guokai --test
 ```
 
-Sidecar 一次性依赖：`cd internal/browserautotool/sidecar && npm ci`（打包脚本缺依赖时也会跑）。可选 `npx playwright install chromium`；否则回退本机 Edge/Chrome 隔离 profile。
+测试版默认开启，无需 origin。正式版：
+
+```powershell
+$env:RUNCODE_BROWSER_AUTO="1"
+# 可选无头：$env:RUNCODE_PW_HEADLESS="1"
+```
+
+`RUNCODE_BROWSER_AUTO=0` 在所有构建中强制关闭。旧 `RUNCODE_BROWSER_ORIGIN` 和 `RUNCODE_PW_ORIGIN` 不再参与授权。
+
+## 代码落点
+
+- `internal/desktop/browser_auto_config.go` — 开关
+- `internal/desktop/browser_auto.go` + `app.go` — per-session registry、ExtraTools、Close
+- `internal/browserautotool/` — 四工具、Driver、URL 边界
+- `internal/browserautotool/sidecar/` — Node Playwright JSONL
+
+## 验收
+
+```powershell
+$env:GOWORK="off"
+go test ./internal/browserautotool -count=1
+go test ./internal/desktop -count=1
+
+cd internal/browserautotool/sidecar
+npm ci
+$env:RUNCODE_PW_HEADLESS="1"
+npm run accept
+```
+
+`npm run accept` 使用操作系统分配的临时双 origin，覆盖表单闭环、跨 origin redirect、`STALE_REF` 和非法 scheme；不依赖公网。

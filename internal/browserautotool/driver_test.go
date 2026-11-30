@@ -31,12 +31,12 @@ func TestDriverPilotLoop(t *testing.T) {
 	t.Setenv(SidecarDirEnv, dir)
 
 	pilot := filepath.Join(dir, "pilot")
-	primary := servePilot(t, "127.0.0.1:0", pilot)
-	defer primary.Close()
-	primaryURL := "http://" + primary.Addr().String()
 	secondary := servePilot(t, "127.0.0.1:0", pilot)
 	defer secondary.Close()
 	secondaryURL := "http://" + secondary.Addr().String()
+	primary := servePilot(t, "127.0.0.1:0", pilot, secondaryURL+"/index.html")
+	defer primary.Close()
+	primaryURL := "http://" + primary.Addr().String()
 
 	userData := t.TempDir()
 	d := NewDriver(dir, "node", userData)
@@ -95,6 +95,13 @@ func TestDriverPilotLoop(t *testing.T) {
 	if _, err := d.Navigate(ctx, secondaryURL+"/"); err != nil {
 		t.Fatalf("second HTTP origin: %v", err)
 	}
+	redirected, err := d.Navigate(ctx, primaryURL+"/redirect-to-secondary")
+	if err != nil {
+		t.Fatalf("cross-origin redirect: %v", err)
+	}
+	if !strings.HasPrefix(redirected.URL, secondaryURL+"/") {
+		t.Fatalf("redirect URL = %q, want %s", redirected.URL, secondaryURL)
+	}
 	_, err = d.Navigate(ctx, "file:///C:/Windows")
 	if err == nil {
 		t.Fatal("want file URL denied")
@@ -104,13 +111,23 @@ func TestDriverPilotLoop(t *testing.T) {
 	}
 }
 
-func servePilot(t *testing.T, addr, root string) net.Listener {
+func servePilot(t *testing.T, addr, root string, redirectTo ...string) net.Listener {
 	t.Helper()
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		t.Skipf("listen %s: %v", addr, err)
 	}
-	srv := &http.Server{Handler: http.FileServer(http.Dir(root))}
+	handler := http.Handler(http.FileServer(http.Dir(root)))
+	if len(redirectTo) > 0 {
+		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/redirect-to-secondary" {
+				http.Redirect(w, r, redirectTo[0], http.StatusFound)
+				return
+			}
+			http.FileServer(http.Dir(root)).ServeHTTP(w, r)
+		})
+	}
+	srv := &http.Server{Handler: handler}
 	go func() { _ = srv.Serve(ln) }()
 	t.Cleanup(func() { _ = srv.Close() })
 	return ln
