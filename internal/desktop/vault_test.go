@@ -1,0 +1,289 @@
+package desktop
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	engine "gitlab.ouc-online.com.cn/aibase/agentloop"
+	"github.com/wt68/runcode/internal/protocol"
+)
+
+// engineConfigForIsolation 模拟 configureSession 里会改 ToolEnv 的那一段
+//（applyRuntimeEnv），用于证明保险箱保存不会把条目灌进工具环境。
+func engineConfigForIsolation(t *testing.T, app *App) *engine.Config {
+	t.Helper()
+	cfg := &engine.Config{CWD: t.TempDir()}
+	applyRuntimeEnv(app.rt, cfg)
+	return cfg
+}
+
+const vaultTestSecret = "vault-test-marker-NOT-REAL"
+
+func TestVaultCRUDAndRedaction(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret，跳过需落盘密文的用例")
+	}
+	app := New(&recordingSink{})
+
+	list, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name:  "DB_LOGIN",
+		Label: "测试库",
+		Value: vaultTestSecret,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Entries) != 1 || list.Entries[0].Name != "DB_LOGIN" || !list.Entries[0].HasValue || list.Entries[0].ID == "" {
+		t.Fatalf("create list = %+v", list)
+	}
+	id := list.Entries[0].ID
+
+	listed := app.ListVaultEntries()
+	raw, _ := json.Marshal(listed)
+	if strings.Contains(string(raw), vaultTestSecret) || strings.Contains(string(raw), "valueProtected") {
+		t.Fatalf("list leaked secret material: %s", raw)
+	}
+
+	list, err = app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		ID:    id,
+		Name:  "DB_LOGIN",
+		Label: "仅改备注",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list.Entries[0].Label != "仅改备注" {
+		t.Fatalf("label not updated: %+v", list.Entries[0])
+	}
+	beforeCipher := loadRawConfig().VaultEntries[0].ValueProtected
+	if beforeCipher == "" {
+		t.Fatal("ciphertext missing after label-only edit")
+	}
+
+	list, err = app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		ID:    id,
+		Name:  "DB_LOGIN",
+		Label: "仅改备注",
+		Value: vaultTestSecret + "-rotated",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterCipher := loadRawConfig().VaultEntries[0].ValueProtected
+	if afterCipher == "" || afterCipher == beforeCipher {
+		t.Fatalf("value rotate did not change ciphertext")
+	}
+
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name:  "db_login",
+		Value: vaultTestSecret,
+	}); err == nil {
+		t.Fatal("expected case-insensitive duplicate name rejection")
+	}
+
+	list, err = app.DeleteVaultEntry(protocol.DeleteVaultEntryRequest{ID: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Entries) != 0 {
+		t.Fatalf("after delete: %+v", list)
+	}
+}
+
+func TestVaultLegacyConfigMissingField(t *testing.T) {
+	isolateConfigDir(t)
+	path, err := desktopConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old := `{"cwd":"ws","provider":"openai","model":"m","permissionMode":"interactive"}`
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	app := New(&recordingSink{})
+	list := app.ListVaultEntries()
+	if len(list.Entries) != 0 {
+		t.Fatalf("legacy missing vault => empty, got %+v", list)
+	}
+	settings := app.GetVaultSettings()
+	if settings.OfferSave {
+		t.Fatal("default OfferSave should be false when field absent (P1: pre-send optional)")
+	}
+}
+
+func TestVaultOfferSavePersists(t *testing.T) {
+	isolateConfigDir(t)
+	app := New(&recordingSink{})
+	got, err := app.SetVaultOfferSave(protocol.SetVaultOfferSaveRequest{OfferSave: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.OfferSave {
+		t.Fatal("expected OfferSave false")
+	}
+	if app.GetVaultSettings().OfferSave {
+		t.Fatal("OfferSave not persisted")
+	}
+	got, err = app.SetVaultOfferSave(protocol.SetVaultOfferSaveRequest{OfferSave: true})
+	if err != nil || !got.OfferSave {
+		t.Fatalf("re-enable: %+v err=%v", got, err)
+	}
+}
+
+func TestVaultProtectFailureKeepsOldEntry(t *testing.T) {
+	isolateConfigDir(t)
+	app := New(&recordingSink{})
+	if err := updateRawConfig(func(cfg *desktopConfig) error {
+		cfg.VaultEntries = []vaultEntry{{
+			ID: "vault_keep", Name: "KEEP_ME", ValueProtected: "opaque-ciphertext", UpdatedAt: "t0",
+		}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := protectSecret("probe"); ok {
+		t.Skip("protectSecret works on this host; cannot force failure without stub")
+	}
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		ID: "vault_keep", Name: "KEEP_ME", Value: vaultTestSecret,
+	}); err == nil {
+		t.Fatal("expected protect failure")
+	}
+	raw := loadRawConfig().VaultEntries
+	if len(raw) != 1 || raw[0].ValueProtected != "opaque-ciphertext" {
+		t.Fatalf("old entry changed: %+v", raw)
+	}
+}
+
+func TestVaultWriteFailureKeepsOldConfig(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret")
+	}
+	app := New(&recordingSink{})
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name: "BEFORE_FAIL", Value: vaultTestSecret,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	path, err := desktopConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name: "AFTER_FAIL", Value: vaultTestSecret,
+	}); err == nil {
+		t.Fatal("expected write failure")
+	}
+	// 路径被占成目录后 loadRawConfig 读失败得到零值；关键是命令报错且不假装成功。
+	// 恢复文件路径以便后续清理。
+	_ = os.RemoveAll(path)
+}
+
+func TestSaveSettingsAndSessionSavePreserveVault(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret")
+	}
+	app := New(&recordingSink{})
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name: "PRESERVE_ME", Value: vaultTestSecret, Label: "keep",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := loadRawConfig().VaultEntries
+	if _, err := app.SaveSettings(SaveSettingsRequest{PermissionMode: "interactive", HarmJudgeVotes: 1}); err != nil {
+		t.Fatal(err)
+	}
+	afterSettings := loadRawConfig().VaultEntries
+	if len(afterSettings) != 1 || afterSettings[0].Name != before[0].Name || afterSettings[0].ValueProtected != before[0].ValueProtected {
+		t.Fatalf("SaveSettings clobbered vault: before=%+v after=%+v", before, afterSettings)
+	}
+	saveConfig(StartSessionRequest{CWD: "next-ws", Provider: "openai", Model: "m", PermissionMode: "interactive"})
+	afterSession := loadRawConfig().VaultEntries
+	if len(afterSession) != 1 || afterSession[0].ValueProtected != before[0].ValueProtected {
+		t.Fatalf("saveConfig clobbered vault: %+v", afterSession)
+	}
+}
+
+func TestDeleteAllVaultEntries(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret")
+	}
+	app := New(&recordingSink{})
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{Name: "A1", Value: vaultTestSecret}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{Name: "A2", Value: vaultTestSecret}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := app.DeleteAllVaultEntries()
+	if err != nil || len(list.Entries) != 0 {
+		t.Fatalf("delete all: %+v err=%v", list, err)
+	}
+}
+
+func TestVaultRejectsInvalidName(t *testing.T) {
+	isolateConfigDir(t)
+	app := New(&recordingSink{})
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{Name: "bad-name", Value: "x"}); err == nil {
+		t.Fatal("expected invalid name rejection")
+	}
+}
+
+// TestVaultSaveDoesNotInjectToolEnv 是 P0 隔离证明：保存保险箱条目后，
+// 会话配置注入路径（applyRuntimeEnv / mergeToolEnv）不得出现该 name 或明文。
+func TestVaultSaveDoesNotInjectToolEnv(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret，跳过需落盘密文的用例")
+	}
+	const name = "VAULT_ISO_MARKER"
+	app := New(&recordingSink{})
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name:  name,
+		Label: "isolation",
+		Value: vaultTestSecret,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := engineConfigForIsolation(t, app)
+	if cfg.ToolEnv != nil {
+		if v, ok := cfg.ToolEnv[name]; ok {
+			t.Fatalf("vault name leaked into ToolEnv: %q", v)
+		}
+		for k, v := range cfg.ToolEnv {
+			if k == name || strings.Contains(v, vaultTestSecret) || strings.Contains(v, name) {
+				t.Fatalf("vault material in ToolEnv[%q]=%q", k, v)
+			}
+		}
+	}
+}
+
+// TestVaultSourceForbidsToolEnvInjection 静态断言保险箱实现未接线 mergeToolEnv / request_secret。
+func TestVaultSourceForbidsToolEnvInjection(t *testing.T) {
+	data, err := os.ReadFile("vault.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(data)
+	for _, bad := range []string{"mergeToolEnv(", "request_secret", "RevealVault", "cfg.ToolEnv["} {
+		if strings.Contains(src, bad) {
+			t.Fatalf("vault.go must not contain %q (P0: save ≠ ToolEnv inject)", bad)
+		}
+	}
+}

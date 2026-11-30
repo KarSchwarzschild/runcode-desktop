@@ -40,6 +40,7 @@ func (a *App) injectOrSend(sessionID, text string, images []llm.ImageSource, wit
 	if err != nil {
 		return false, wireError(err)
 	}
+	text = a.redactVaultSecretsInText(text)
 	err = a.mgr.Inject(id, text, images)
 	if err == nil {
 		return false, nil // spliced into the running turn
@@ -66,6 +67,8 @@ func (a *App) sendUserTurn(sessionID, text string, images []llm.ImageSource, wit
 		return host.ErrBusy
 	}
 	defer e.questionMu.Unlock()
+	// P1：已入库明文在后续发送中替换为标记，避免模型再次看到同一密码。
+	text = a.redactVaultSecretsInText(text)
 	a.mu.Lock()
 	provider, model := a.liveConfig.Provider, a.liveConfig.Model
 	livePassport := a.livePassport

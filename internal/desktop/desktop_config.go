@@ -31,6 +31,20 @@ type desktopConfig struct {
 	WebProxy         string        `json:"webProxy,omitempty"`
 	SkipLogin        bool          `json:"skipLogin,omitempty"`
 	ContextAudit     bool          `json:"contextAudit,omitempty"`
+	// VaultEntries 用户级密码保险箱。密文只属于本机配置；列表只返回元数据。
+	// 旧文件无此字段视为空列表。配置读取或解析失败不得当作空配置覆盖原文件。
+	VaultEntries []vaultEntry `json:"vaultEntries,omitempty"`
+	// VaultOfferSave 控制发送前是否提示保存疑似密钥。nil 表示默认开启（true）。
+	VaultOfferSave *bool `json:"vaultOfferSave,omitempty"`
+}
+
+// vaultEntry 是 desktop.json 私有落盘形态；valueProtected 永不进入 protocol 视图。
+type vaultEntry struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Label          string `json:"label,omitempty"`
+	ValueProtected string `json:"valueProtected,omitempty"`
+	UpdatedAt      string `json:"updatedAt,omitempty"`
 }
 
 func configFromRequest(req StartSessionRequest) desktopConfig {

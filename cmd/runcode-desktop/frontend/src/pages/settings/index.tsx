@@ -13,6 +13,7 @@ import { Toggle } from '@/ui/toggle'
 import { BRAND } from '@/core/brand'
 import { Section } from './section'
 import { AccountSection } from './account'
+import { VaultSection } from './vault'
 import { SessionSection } from './session'
 import { CustomModelsSection } from './custom-models'
 import { VisionSection } from './vision'
@@ -100,6 +101,7 @@ export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchMod
           }}
           onBusy={setAccountBusy}
         />
+        <VaultSection />
         <Section title="登录" hint="保存后于下次启动/登出时生效">
           <label className="flex items-center justify-between gap-3 cursor-pointer">
             <span className="min-w-0">

@@ -22,6 +22,7 @@ import (
 	"github.com/wt68/runcode/internal/previewtool"
 	"github.com/wt68/runcode/internal/runtimetool"
 	"github.com/wt68/runcode/internal/skilltool"
+	"github.com/wt68/runcode/internal/vaulttool"
 	engine "gitlab.ouc-online.com.cn/aibase/agentloop"
 	"gitlab.ouc-online.com.cn/aibase/agentloop/host"
 	"gitlab.ouc-online.com.cn/aibase/agentloop/imageinput"
@@ -163,6 +164,9 @@ type App struct {
 	privGate   *privilegeGate
 	askpass    *askpassBroker
 	askpassSrv atomic.Pointer[askpassServer]
+	// vaultOffer / vaultUse：提议保存与用密（剪贴板）确认通道，见 vault_offer.go / vault_use.go。
+	vaultOffer *vaultOfferBroker
+	vaultUse   *vaultUseBroker
 
 	exit exitState
 
@@ -308,6 +312,8 @@ func newWithBuild(sink EventSink, build host.BuildFunc) *App {
 	a.trust = newTrustGate()
 	a.privGate = newPrivilegeGate()
 	a.askpass = newAskpassBroker(func(name string, payload any) { a.sink.Emit(name, payload) }, a.privGate)
+	a.vaultOffer = newVaultOfferBroker(func(name string, payload any) { a.sink.Emit(name, payload) })
+	a.vaultUse = newVaultUseBroker(func(name string, payload any) { a.sink.Emit(name, payload) })
 	return a
 }
 
@@ -659,9 +665,11 @@ var hostToolClasses = func() map[string]permissions.ToolClass {
 		plantool.Name:       permissions.ClassReadOnly,
 		previewtool.Name:    permissions.ClassReadOnly,
 		officetool.Name:     permissions.ClassReadOnly,
-		runtimetool.Name:    permissions.ClassMutating,
-		browsertool.Name:    permissions.ClassMutating,
-		imageinput.ToolName: permissions.ClassReadOnly,
+		runtimetool.Name:         permissions.ClassMutating,
+		vaulttool.Name:           permissions.ClassMutating,
+		vaulttool.UseClipboard:   permissions.ClassMutating,
+		browsertool.Name:         permissions.ClassMutating,
+		imageinput.ToolName:      permissions.ClassReadOnly,
 	}
 	for name, class := range oaToolClasses {
 		m[name] = class
@@ -773,7 +781,7 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 		ApprovalAvailable: true,
 		InteractiveAuthorizer: permissions.InteractiveAuthorizer{
 			// sudo 命令只给"允许一次"，批准后给本会话上膛（见 privilege.go）。
-			Approver: privilegeApprover{inner: sctx.Approver, session: sctx.ID, gate: a.privGate},
+			Approver: vaultOfferApprover{inner: privilegeApprover{inner: sctx.Approver, session: sctx.ID, gate: a.privGate}},
 			Store:    store,
 			// Model harm gate: auto-allow actions the model judges safe; only
 			// prompt for ones it flags as potentially harmful (or when the check
@@ -805,6 +813,9 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 	// runtimetool.go）。每次调用都要用户批准（ClassMutating，见 hostToolClasses）。
 	// 只进主会话：子代理拿不到 ExtraTools，提示词里给了它们"请用户去设置页装"的退路。
 	opts.ExtraTools = append(opts.ExtraTools, runtimetool.New(runtimeInstaller{app: a}))
+	// 保险箱：提议保存 + 唯一受信用密（复制到剪贴板）。不注入 ToolEnv；子代理无 ExtraTools。
+	opts.ExtraTools = append(opts.ExtraTools, vaulttool.New(vaultOfferer{app: a}), vaulttool.NewClipboard(vaultClipboardUser{app: a}))
+	appendSystemPrompt(cfg, a.vaultSystemPrompt())
 	// Browser navigation is a user-visible external action, not a read-only preview.
 	opts.ExtraTools = append(opts.ExtraTools, browsertool.New(openBrowserContext))
 	appendSystemPrompt(cfg, localBrowserPrompt)

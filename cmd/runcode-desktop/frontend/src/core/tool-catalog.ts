@@ -30,12 +30,18 @@ export const BUILTIN_TOOLS: Record<string, BuiltinTool> = {
   AskUser: { label: '询问用户', desc: '向用户提问并停下等待回复，用于需要用户决策或缺少关键信息时。' },
   analyze_image: { verb: '识别图片', label: '图片识别', desc: '仅文本模型使用设置中的识图模型分析已授权图片；不改变主模型。' },
   open_browser: { verb: '打开浏览器', label: '打开本地网页', desc: '经批准在系统浏览器打开本机的确认页或预览页；不会代你点击或确认(仅桌面版)。' },
+  browser_navigate: { verb: '浏览器跳转', label: '浏览器跳转', desc: '在隔离浏览器中打开已绑定的本机试点地址(仅桌面试点；非系统浏览器)。' },
+  browser_snapshot: { verb: '页面快照', label: '页面快照', desc: '获取隔离浏览器页面的可交互节点与 ref，供后续点击/输入(仅桌面试点)。' },
+  browser_click: { verb: '点击元素', label: '点击页面元素', desc: '按 snapshot 的 ref 点击元素(仅桌面试点)。' },
+  browser_type: { verb: '输入文本', label: '向页面输入', desc: '按 ref 向普通文本框输入；拒绝密码/文件控件，结果不回显明文(仅桌面试点)。' },
   open_preview: { verb: '预览', label: '预览产物', desc: '在桌面预览面板打开工作区文件(仅桌面版)。' },
   ReadOffice: { verb: '读取文档', label: '读取 Office 文档', desc: '把 .docx/.xlsx/.pptx 读成结构化文本(文字、字体、格式、版式)，按页返回，长文档可续读(仅桌面版)。' },
   // plan_write 有意不给 verb：它不出现在工具行里，产出直接进计划模式的阶段进度条与
   // 审批板（见 chat/plan-board）。
   plan_write: { label: '记录方案', desc: '计划模式下按阶段记录规划产出（需求理解 / 方案设计 / 方案审查），交给用户编辑与审批(仅桌面版)。' },
   install_runtime: { verb: '安装运行时', label: '安装运行时环境', desc: '缺 Python / Node.js / Git 时安装应用自带的那一份：校验 sha256、装到用户目录、不需要管理员权限，每次都要你批准(仅桌面版)。' },
+  offer_vault_save: { verb: '提议保存凭据', label: '存入本机保险箱', desc: '把用户消息里出现过的密码/密钥提议写入本机保险箱；须你确认，不会注入终端或代登录。' },
+  use_vault_clipboard: { verb: '复制凭据', label: '复制到剪贴板', desc: '将保险箱中指定名称的凭据复制到系统剪贴板供你粘贴；须确认，模型看不到明文，不注入终端。' },
   Task: { verb: '委派子代理', label: '委派子代理', desc: '把一个自包含的子任务委派给子代理独立执行。' },
   Skill: { verb: '加载技能', label: '加载技能', desc: '加载并执行一个已定义的技能。' },
   // 以下四个由引擎的 mcp 包提供，配了 MCP 服务器时才出现在工具集里。它们不带
