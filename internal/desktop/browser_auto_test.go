@@ -11,7 +11,7 @@ import (
 
 func TestConfigureSessionRegistersBrowserAutoWhenEnabled(t *testing.T) {
 	t.Setenv(envBrowserAuto, "1")
-	t.Setenv(envBrowserOrigin, "http://127.0.0.1:8765")
+	t.Setenv("RUNCODE_BROWSER_ORIGIN", "")
 
 	app := New(&recordingSink{})
 	ws := t.TempDir()
