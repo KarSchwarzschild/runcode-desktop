@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8" />
+<title>Pilot Form</title>
+<body>
+  <h1>试点表单</h1>
+  <label>昵称 <input id="name" name="nickname" /></label>
+  <button id="go" type="button">提交</button>
+  <p id="out" hidden>已提交：</p>
+  <script>
+    document.getElementById('go').onclick = () => {
+      const v = document.getElementById('name').value || '';
+      const out = document.getElementById('out');
+      out.hidden = false;
+      out.textContent = '已提交：' + v;
+    };
+  </script>
+</body>
+</html>

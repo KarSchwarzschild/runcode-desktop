@@ -58,8 +58,13 @@
 # 的 InstallDir)。加 --install-scope user 改成装进用户目录、免 UAC。
 #
 # --test 注入 internal/desktop.testBuild 标记(见 internal/desktop/testbuild.go):
-# 设置页出现"上下文审核"开关,可落盘并查看每次发给模型的完整上下文。正式分发包
+# 设置页出现"上下文审核"开关,可落盘并查看每次发给模型的完整上下文;浏览器自动化
+# 默认开启(绑定 http://127.0.0.1:8765,可用 RUNCODE_BROWSER_AUTO=0 关掉)。正式分发包
 # 一律不带 --test。
+#
+# 构建结束会把 internal/browserautotool/sidecar(含 node_modules)拷到 bin/sidecar
+# (macOS 再拷一份进 .app/Contents/MacOS/sidecar),打包 EXE 旁即可解析,无需
+# RUNCODE_PW_SIDECAR_DIR。源目录缺 playwright 依赖时脚本会先 npm ci。
 #
 # 环境变量(可选,仅 macOS 分发需要):
 #   APPLE_SIGN_ID           代码签名身份,如 "Developer ID Application: Foo (TEAMID)";设了才签名
@@ -98,6 +103,41 @@ DEVTOOLS=0
 # 运行时环境的清单地址(见 internal/desktop/runtimes.go 的 runtimeManifestURL)。
 # 空 = 走 Bridge 的 /api/app/runtimes;给一个带 {platform} 的地址 = 走对象存储上的静态清单。
 RUNTIME_MANIFEST=""
+
+# Copy Playwright sidecar next to the built binary so ResolveSidecarDir finds it
+# without RUNCODE_PW_SIDECAR_DIR. Safe to call on every brand/platform; no-ops if
+# the source tree is missing.
+bundle_browser_sidecar() {
+  local src dest
+  if ! src="$(cd ../../internal/browserautotool/sidecar && pwd)"; then
+    echo "⚠️  sidecar 源目录不存在，跳过捆绑" >&2
+    return 0
+  fi
+  if [ ! -f "$src/server.mjs" ]; then
+    echo "⚠️  sidecar 缺少 server.mjs，跳过捆绑" >&2
+    return 0
+  fi
+  if [ ! -d "$src/node_modules/playwright" ]; then
+    echo "▶ sidecar 依赖未安装，执行 npm ci"
+    (cd "$src" && npm ci)
+  fi
+  mkdir -p bin
+  for dest in "bin/sidecar" "bin/${APP_NAME}.app/Contents/MacOS/sidecar"; do
+    case "$dest" in
+      bin/*/Contents/MacOS/sidecar)
+        [ -d "bin/${APP_NAME}.app/Contents/MacOS" ] || continue
+        ;;
+    esac
+    echo "▶ 捆绑浏览器 sidecar → $dest"
+    rm -rf "$dest"
+    mkdir -p "$dest"
+    cp -a "$src/server.mjs" "$src/package.json" "$dest/"
+    [ -f "$src/package-lock.json" ] && cp -a "$src/package-lock.json" "$dest/"
+    [ -f "$src/accept.mjs" ] && cp -a "$src/accept.mjs" "$dest/"
+    [ -f "$src/README.md" ] && cp -a "$src/README.md" "$dest/"
+    cp -a "$src/node_modules" "$dest/"
+  done
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -509,6 +549,7 @@ DESKTOP
     echo "▶ 已出 deb"
   fi
 
+  bundle_browser_sidecar
   restore
   echo "✅ 完成:bin/$APP_NAME"
   for f in bin/*.deb; do
@@ -529,6 +570,8 @@ wails3 task "$TASK" \
   LOCAL_ENGINE="$LOCAL_ENGINE" \
   ${EXTRA_TAGS:+EXTRA_TAGS="$EXTRA_TAGS"} \
   ${SCOPE_ARG:+"$SCOPE_ARG"}
+
+bundle_browser_sidecar
 
 # ---- macOS:签名与公证(都可选,未配置则跳过) ----------------------------------
 # v3 的产物在 bin/ 而不是 v2 的 build/bin/。
