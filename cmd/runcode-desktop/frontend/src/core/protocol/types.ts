@@ -565,6 +565,16 @@ export interface PassportTenant {
   parentId?: string;
 }
 
+// Mirrors protocol.PeekVaultSecretRequest. PeekVaultSecretRequest 用户在设置详情中主动窥视已存密码。
+export interface PeekVaultSecretRequest {
+  id: string;
+}
+
+// Mirrors protocol.PeekVaultSecretResult. PeekVaultSecretResult 仅含一次窥视明文；不得进入列表或日志。
+export interface PeekVaultSecretResult {
+  value: string;
+}
+
 // Mirrors protocol.PermissionRequest. PermissionRequest asks the user to approve or deny one pending action.
 export interface PermissionRequest {
   inputPreview?: string;
@@ -872,10 +882,13 @@ export interface SaveSettingsRequest {
   skipLogin?: boolean;
 }
 
-// Mirrors protocol.SaveVaultEntryRequest. SaveVaultEntryRequest 新建或更新一条保险箱记录。 Id 为空表示新建；非空表示编辑该 id。 Value 为空且为编辑时表示保留旧密文，不表示清空。 新建时 Value 必填。
+// Mirrors protocol.SaveVaultEntryRequest. SaveVaultEntryRequest 新建或更新一条保险箱记录。 Id 为空表示新建；非空表示编辑该 id。 Value 为空且为编辑时表示保留旧密文，不表示清空。 新建时 Value 必填。 Url 必填（展示用）；Name 可空，由服务端从 Url 派生。
 export interface SaveVaultEntryRequest {
   id?: string;
-  name: string;
+  name?: string;
+  url: string;
+  username?: string;
+  notes?: string;
   label?: string;
   value?: string;
 }
@@ -929,7 +942,12 @@ export interface SetPlatformImageCapabilityRequest {
   supportsImages?: boolean;
 }
 
-// Mirrors protocol.SetVaultOfferSaveRequest. SetVaultOfferSaveRequest 写入「提示保存密码」开关。
+// Mirrors protocol.SetVaultAutoLoginRequest. SetVaultAutoLoginRequest 写入「自动登录」mock 开关（不驱动真实登录）。
+export interface SetVaultAutoLoginRequest {
+  autoLogin: boolean;
+}
+
+// Mirrors protocol.SetVaultOfferSaveRequest. SetVaultOfferSaveRequest 写入「提示保存密码和密钥」开关。
 export interface SetVaultOfferSaveRequest {
   offerSave: boolean;
 }
@@ -1127,11 +1145,13 @@ export interface UpdateInfo {
   installHint: string;
 }
 
-// Mirrors protocol.VaultEntryView. VaultEntryView 是保险箱条目的公开投影。 密文只属于本机配置；列表只返回元数据。从未把 value / valueProtected 放进本结构。
+// Mirrors protocol.VaultEntryView. VaultEntryView 是保险箱条目的公开投影。 密文只属于本机配置；列表只返回元数据。从未把 value / valueProtected 放进本结构。 无 URL 时 Url 填 Name（展示用），Name 仍供脱敏标记与工具引用。
 export interface VaultEntryView {
   id: string;
   name: string;
-  label?: string;
+  url: string;
+  username?: string;
+  notes?: string;
   updatedAt?: string;
   hasValue: boolean;
 }
@@ -1158,6 +1178,7 @@ export interface VaultOfferRequest {
 // Mirrors protocol.VaultSettingsView. VaultSettingsView 是保险箱设置 Tab 的只读视图（无条目密文）。
 export interface VaultSettingsView {
   offerSave: boolean;
+  autoLogin: boolean;
   secretStorage: SecretStorage;
 }
 

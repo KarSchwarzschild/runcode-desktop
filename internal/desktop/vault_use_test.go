@@ -25,7 +25,7 @@ func TestUseVaultClipboardConfirmCopiesWithoutLeaking(t *testing.T) {
 		t.Skip("本机无法 protectSecret")
 	}
 	app := New(&recordingSink{})
-	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{Name: "PASSWORD", Value: vaultTestSecret, Label: "t"}); err != nil {
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{Name: "PASSWORD", URL: "PASSWORD", Value: vaultTestSecret, Notes: "t"}); err != nil {
 		t.Fatal(err)
 	}
 	var reqID string

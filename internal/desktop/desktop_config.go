@@ -34,15 +34,21 @@ type desktopConfig struct {
 	// VaultEntries 用户级密码保险箱。密文只属于本机配置；列表只返回元数据。
 	// 旧文件无此字段视为空列表。配置读取或解析失败不得当作空配置覆盖原文件。
 	VaultEntries []vaultEntry `json:"vaultEntries,omitempty"`
-	// VaultOfferSave 控制发送前是否提示保存疑似密钥。nil 表示默认开启（true）。
+	// VaultOfferSave 控制是否允许 offer_vault_save 弹窗（提示保存密码和密钥）。
+	// nil 表示默认开启（true）。不再用于 Composer 发送前启发式。
 	VaultOfferSave *bool `json:"vaultOfferSave,omitempty"`
+	// VaultAutoLogin 为预留 mock；当前不驱动自动登录/填充。nil/缺省 = false。
+	VaultAutoLogin *bool `json:"vaultAutoLogin,omitempty"`
 }
 
 // vaultEntry 是 desktop.json 私有落盘形态；valueProtected 永不进入 protocol 视图。
 type vaultEntry struct {
 	ID             string `json:"id"`
 	Name           string `json:"name"`
-	Label          string `json:"label,omitempty"`
+	URL            string `json:"url,omitempty"`
+	Username       string `json:"username,omitempty"`
+	Notes          string `json:"notes,omitempty"`
+	Label          string `json:"label,omitempty"` // 旧字段；读时并入 Notes
 	ValueProtected string `json:"valueProtected,omitempty"`
 	UpdatedAt      string `json:"updatedAt,omitempty"`
 }

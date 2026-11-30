@@ -130,8 +130,11 @@ type (
 	VaultSettingsView        = protocol.VaultSettingsView
 	SaveVaultEntryRequest    = protocol.SaveVaultEntryRequest
 	DeleteVaultEntryRequest  = protocol.DeleteVaultEntryRequest
-	SetVaultOfferSaveRequest = protocol.SetVaultOfferSaveRequest
-	VaultOfferRequest       = protocol.VaultOfferRequest
+	SetVaultOfferSaveRequest  = protocol.SetVaultOfferSaveRequest
+	SetVaultAutoLoginRequest  = protocol.SetVaultAutoLoginRequest
+	PeekVaultSecretRequest    = protocol.PeekVaultSecretRequest
+	PeekVaultSecretResult     = protocol.PeekVaultSecretResult
+	VaultOfferRequest         = protocol.VaultOfferRequest
 	VaultOfferDone          = protocol.VaultOfferDone
 	AnswerVaultOfferRequest = protocol.AnswerVaultOfferRequest
 	VaultUseRequest         = protocol.VaultUseRequest

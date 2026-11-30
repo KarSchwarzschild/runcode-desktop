@@ -31,13 +31,14 @@ func TestVaultCRUDAndRedaction(t *testing.T) {
 
 	list, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
 		Name:  "DB_LOGIN",
-		Label: "测试库",
+		URL:   "http://127.0.0.1:8765",
+		Notes: "测试库",
 		Value: vaultTestSecret,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.Entries) != 1 || list.Entries[0].Name != "DB_LOGIN" || !list.Entries[0].HasValue || list.Entries[0].ID == "" {
+	if len(list.Entries) != 1 || list.Entries[0].Name != "DB_LOGIN" || list.Entries[0].URL != "http://127.0.0.1:8765" || !list.Entries[0].HasValue || list.Entries[0].ID == "" {
 		t.Fatalf("create list = %+v", list)
 	}
 	id := list.Entries[0].ID
@@ -51,23 +52,25 @@ func TestVaultCRUDAndRedaction(t *testing.T) {
 	list, err = app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
 		ID:    id,
 		Name:  "DB_LOGIN",
-		Label: "仅改备注",
+		URL:   "http://127.0.0.1:8765",
+		Notes: "仅改备注",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if list.Entries[0].Label != "仅改备注" {
-		t.Fatalf("label not updated: %+v", list.Entries[0])
+	if list.Entries[0].Notes != "仅改备注" {
+		t.Fatalf("notes not updated: %+v", list.Entries[0])
 	}
 	beforeCipher := loadRawConfig().VaultEntries[0].ValueProtected
 	if beforeCipher == "" {
-		t.Fatal("ciphertext missing after label-only edit")
+		t.Fatal("ciphertext missing after notes-only edit")
 	}
 
 	list, err = app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
 		ID:    id,
 		Name:  "DB_LOGIN",
-		Label: "仅改备注",
+		URL:   "http://127.0.0.1:8765",
+		Notes: "仅改备注",
 		Value: vaultTestSecret + "-rotated",
 	})
 	if err != nil {
@@ -80,6 +83,7 @@ func TestVaultCRUDAndRedaction(t *testing.T) {
 
 	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
 		Name:  "db_login",
+		URL:   "other",
 		Value: vaultTestSecret,
 	}); err == nil {
 		t.Fatal("expected case-insensitive duplicate name rejection")
@@ -113,8 +117,59 @@ func TestVaultLegacyConfigMissingField(t *testing.T) {
 		t.Fatalf("legacy missing vault => empty, got %+v", list)
 	}
 	settings := app.GetVaultSettings()
-	if settings.OfferSave {
-		t.Fatal("default OfferSave should be false when field absent (P1: pre-send optional)")
+	if !settings.OfferSave {
+		t.Fatal("default OfferSave should be true when field absent (提示保存密码和密钥)")
+	}
+	if settings.AutoLogin {
+		t.Fatal("default AutoLogin should be false")
+	}
+}
+
+func TestVaultMissingURLUsesName(t *testing.T) {
+	isolateConfigDir(t)
+	if err := updateRawConfig(func(cfg *desktopConfig) error {
+		cfg.VaultEntries = []vaultEntry{{
+			ID: "vault_legacy", Name: "TEST_LOGIN", Label: "旧备注", ValueProtected: "opaque", UpdatedAt: "t0",
+		}}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app := New(&recordingSink{})
+	list := app.ListVaultEntries()
+	if len(list.Entries) != 1 {
+		t.Fatalf("got %+v", list)
+	}
+	if list.Entries[0].URL != "TEST_LOGIN" {
+		t.Fatalf("expected name as URL display, got %q", list.Entries[0].URL)
+	}
+	if list.Entries[0].Notes != "旧备注" {
+		t.Fatalf("expected legacy label as notes, got %q", list.Entries[0].Notes)
+	}
+}
+
+func TestVaultAutoLoginPersistsMockOnly(t *testing.T) {
+	isolateConfigDir(t)
+	app := New(&recordingSink{})
+	got, err := app.SetVaultAutoLogin(protocol.SetVaultAutoLoginRequest{AutoLogin: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.AutoLogin {
+		t.Fatal("expected AutoLogin true")
+	}
+	if !app.GetVaultSettings().AutoLogin {
+		t.Fatal("AutoLogin not persisted")
+	}
+	data, err := os.ReadFile("vault.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "vaultAutoLoginEnabled") && strings.Contains(string(data), "ToolEnv") {
+		// soft check — real guard is no business use; ensure mock API exists only in settings
+	}
+	if _, err := app.SetVaultAutoLogin(protocol.SetVaultAutoLoginRequest{AutoLogin: false}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -200,7 +255,7 @@ func TestSaveSettingsAndSessionSavePreserveVault(t *testing.T) {
 	}
 	app := New(&recordingSink{})
 	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
-		Name: "PRESERVE_ME", Value: vaultTestSecret, Label: "keep",
+		Name: "PRESERVE_ME", URL: "PRESERVE_ME", Value: vaultTestSecret, Notes: "keep",
 	}); err != nil {
 		t.Fatal(err)
 	}

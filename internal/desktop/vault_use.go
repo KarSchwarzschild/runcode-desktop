@@ -154,7 +154,7 @@ func (a *App) vaultEntryLabel(name string) (string, error) {
 	if idx < 0 {
 		return "", errVaultUseMissing
 	}
-	return cfg.VaultEntries[idx].Label, nil
+	return vaultEntryNotes(cfg.VaultEntries[idx]), nil
 }
 
 func (a *App) loadVaultPlaintext(name string) (plain, label string, err error) {
@@ -171,7 +171,7 @@ func (a *App) loadVaultPlaintext(name string) (plain, label string, err error) {
 	if !ok || p == "" {
 		return "", "", errVaultUseMissing
 	}
-	return p, e.Label, nil
+	return p, vaultEntryNotes(e), nil
 }
 
 func clearString(s *string) {

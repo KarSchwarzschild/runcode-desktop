@@ -5,7 +5,7 @@
 // Regenerate with: go run ./tools/protogen
 
 import { Call } from '@wailsio/runtime';
-import type { AgentList, AgentSaveRequest, AnswerVaultOfferRequest, ArtifactReference, CodexDeviceCode, CodexModel, CodexStatus, CompactResult, ContextAuditInfo, CustomModel, DeleteVaultEntryRequest, DirectoryAccessRequest, DirectoryAccessView, EditDiff, EditRecord, Info, MCPServerInfo, MCPServerInput, McpMarketEntry, MemoryInfo, ModelContextView, ModelReference, OpenSessionInfo, PassportModel, PassportStatus, PassportTenant, PlanApproveRequest, PlanApproveResult, PlanDoc, PlanRun, ProjectContextInfo, QuestionDraft, QuestionReceipt, QuestionReference, RecorderDeviceList, RecorderSettings, RecordingInfo, ResumedSession, RuntimeInfo, SaveCustomModelRequest, SaveModelContextSettingsRequest, SaveSettingsRequest, SaveVaultEntryRequest, SaveVisionSettingsRequest, SecretStorage, SessionInfo, SessionSummary, SetPlatformImageCapabilityRequest, SetVaultOfferSaveRequest, SettingsView, SkillList, SkillMarketPage, SkillSaveRequest, StartRecordingRequest, StartSessionRequest, SubmitQuestionRequest, ToolInfo, UpdateInfo, VaultList, VaultSettingsView, VisionSettings } from './types';
+import type { AgentList, AgentSaveRequest, AnswerVaultOfferRequest, ArtifactReference, CodexDeviceCode, CodexModel, CodexStatus, CompactResult, ContextAuditInfo, CustomModel, DeleteVaultEntryRequest, DirectoryAccessRequest, DirectoryAccessView, EditDiff, EditRecord, Info, MCPServerInfo, MCPServerInput, McpMarketEntry, MemoryInfo, ModelContextView, ModelReference, OpenSessionInfo, PassportModel, PassportStatus, PassportTenant, PeekVaultSecretRequest, PeekVaultSecretResult, PlanApproveRequest, PlanApproveResult, PlanDoc, PlanRun, ProjectContextInfo, QuestionDraft, QuestionReceipt, QuestionReference, RecorderDeviceList, RecorderSettings, RecordingInfo, ResumedSession, RuntimeInfo, SaveCustomModelRequest, SaveModelContextSettingsRequest, SaveSettingsRequest, SaveVaultEntryRequest, SaveVisionSettingsRequest, SecretStorage, SessionInfo, SessionSummary, SetPlatformImageCapabilityRequest, SetVaultAutoLoginRequest, SetVaultOfferSaveRequest, SettingsView, SkillList, SkillMarketPage, SkillSaveRequest, StartRecordingRequest, StartSessionRequest, SubmitQuestionRequest, ToolInfo, UpdateInfo, VaultList, VaultSettingsView, VisionSettings } from './types';
 
 // APP 是 desktop.App 在 Wails v3 绑定表里的全限定名。v3 按
 // "<包路径>.<类型>.<方法>" 定位方法(pkg/application/bindings.go 的 fqn)。
@@ -237,7 +237,7 @@ export function getQuestion(ref: QuestionReference): Promise<QuestionDraft> {
   return call<QuestionDraft>('GetQuestion', ref);
 }
 
-// GetVaultSettings 返回提示保存开关与本机凭据存储状态。
+// GetVaultSettings 返回提示保存 / 自动登录（mock）与本机凭据存储状态。
 // kind: query
 export function getVaultSettings(): Promise<VaultSettingsView> {
   return call<VaultSettingsView>('GetVaultSettings');
@@ -463,6 +463,12 @@ export function passportValidate(): Promise<PassportStatus> {
 // kind: trigger
 export function pauseRecording(): Promise<void> {
   return call<void>('PauseRecording');
+}
+
+// PeekVaultSecret 供设置页详情「窥视」已存密码；用户主动触发。 不注入 ToolEnv，不进入列表投影。
+// kind: query
+export function peekVaultSecret(req: PeekVaultSecretRequest): Promise<PeekVaultSecretResult> {
+  return call<PeekVaultSecretResult>('PeekVaultSecret', req);
 }
 
 // PickFileAttachment opens a document picker, copies the chosen file into pasted/ (same root as SavePastedFile), and returns the copy's absolute path.
@@ -807,7 +813,13 @@ export function setToolEnabled(name: string, scope: string, enabled: boolean): P
   return call<void>('SetToolEnabled', name, scope, enabled);
 }
 
-// SetVaultOfferSave 写入「提示保存密码」开关。
+// SetVaultAutoLogin 写入「自动登录」mock 开关；不驱动任何真实登录。
+// kind: idempotent-set
+export function setVaultAutoLogin(req: SetVaultAutoLoginRequest): Promise<VaultSettingsView> {
+  return call<VaultSettingsView>('SetVaultAutoLogin', req);
+}
+
+// SetVaultOfferSave 写入「提示保存密码和密钥」开关。
 // kind: idempotent-set
 export function setVaultOfferSave(req: SetVaultOfferSaveRequest): Promise<VaultSettingsView> {
   return call<VaultSettingsView>('SetVaultOfferSave', req);

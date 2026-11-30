@@ -7,10 +7,7 @@ import { GhostBtn } from '@/ui/ghost-btn'
 import { useCallback, useEffect, useId, useRef, useState, type RefObject, type Dispatch, type SetStateAction } from 'react'
 import { Icon } from '@/ui/icons'
 import { basename } from '@/core/paths'
-import { errText, getVaultSettings, pickImageAttachment, pickFileAttachment as pickFileAttachmentCmd, savePastedFile, saveVaultEntry, listAgents, listSkills, type AgentInfo, type SessionInfo, type SkillInfo } from '@/core/bridge'
-import { redactSecrets, type SecretHit } from './detect-secrets'
-import { decideVaultOffer } from './vault-offer'
-import { VaultOfferModal } from '@/shell/vault-offer-modal'
+import { errText, pickImageAttachment, pickFileAttachment as pickFileAttachmentCmd, savePastedFile, listAgents, listSkills, type AgentInfo, type SessionInfo, type SkillInfo } from '@/core/bridge'
 import { classifyPreview, kindIcon } from '@/preview/classify'
 import { type ModelOption } from '@/ui/model-picker'
 import { isImage, pastedName, sendText, shouldIntakeDrop, shouldIntakePaste, tooLargeMessage, type Attachment } from './paste'
@@ -93,14 +90,6 @@ export function Composer({
   const closeMention = useCallback(() => setMention(null), [])
   const [sending, setSending] = useState(false)
   const sendingRef = useRef(false)
-  // 发送前保险箱提示：正文与气泡必须由同一份脱敏文本派生；等待确认期间若会话或草稿变化，旧确认失效。
-  const [vaultOffer, setVaultOffer] = useState<{
-    hits: SecretHit[]
-    ambiguous: boolean
-    snapshotInput: string
-    snapshotAttachments: Attachment[]
-    sessionId?: string
-  } | null>(null)
   const originalImages = (retry?.original.images ?? []).filter((i) => retry?.images.includes(i.index))
   const locked = submitting || sending || (!!retry && retryDisabled)
   // dropping = 正有文件悬在输入区上方，用来显示"松开以添加附件"。
@@ -311,82 +300,11 @@ export function Composer({
   }
 
   async function handleSend() {
-    if (locked || sendingRef.current || vaultOffer) return
+    if (locked || sendingRef.current) return
     const text = input.trim()
     if (!text && attachments.length === 0 && originalImages.length === 0) return
-
-    let offerSave = true
-    try {
-      offerSave = (await getVaultSettings()).offerSave
-    } catch {
-      offerSave = true
-    }
-
-    const decision = decideVaultOffer(!!offerSave, input)
-    if (decision.action === 'offer') {
-      setVaultOffer({
-        hits: decision.hits,
-        ambiguous: decision.ambiguous,
-        snapshotInput: input,
-        snapshotAttachments: attachments.slice(),
-        sessionId,
-      })
-      return
-    }
-
     try {
       await dispatchSend(input, attachments)
-    } catch {
-      /* toast already shown */
-    }
-  }
-
-  useEffect(() => {
-    if (!vaultOffer) return
-    if (vaultOffer.sessionId !== sessionId || vaultOffer.snapshotInput !== input) {
-      setVaultOffer(null)
-    }
-  }, [vaultOffer, sessionId, input])
-
-  const closeVaultOffer = () => setVaultOffer(null)
-
-  /** @returns true 若已关闭弹窗（保存并已尝试发送）；false 表示保存失败，弹窗应保持打开。 */
-  const confirmVaultSaveAndSend = async (name: string, label: string): Promise<boolean> => {
-    const offer = vaultOffer
-    if (!offer || offer.ambiguous) return false
-    const primary = offer.hits[0]?.value
-    if (!primary) return false
-    try {
-      await saveVaultEntry({ name, label, value: primary })
-    } catch (e) {
-      onNotify?.(errText(e))
-      return false
-    }
-    const processed = redactSecrets(offer.snapshotInput, offer.hits, name, primary)
-    setVaultOffer(null)
-    onInputChange(processed)
-    setAttachments(offer.snapshotAttachments)
-    try {
-      const accepted = await dispatchSend(processed, offer.snapshotAttachments)
-      if (!accepted) {
-        onNotify?.('已保存，消息未发送')
-        onInputChange(processed)
-        setAttachments(offer.snapshotAttachments)
-      }
-    } catch {
-      onNotify?.('已保存，消息未发送')
-      onInputChange(processed)
-      setAttachments(offer.snapshotAttachments)
-    }
-    return true
-  }
-
-  const confirmVaultSendRaw = async () => {
-    const offer = vaultOffer
-    if (!offer) return
-    setVaultOffer(null)
-    try {
-      await dispatchSend(offer.snapshotInput, offer.snapshotAttachments)
     } catch {
       /* toast already shown */
     }
@@ -505,7 +423,7 @@ export function Composer({
         ref={taRef}
         id={inputId}
         style={{ height: resize.height }}
-        readOnly={submitting || sending || !!vaultOffer}
+        readOnly={submitting || sending}
         className={`block w-full resize-none overflow-y-auto bg-surface text-ink border-x border-line2 px-4 py-3.5 outline-none placeholder:text-faint ${attachments.length > 0 ? '' : 'border-t rounded-t-card'}`}
         value={input}
         placeholder={busy ? '回合进行中——输入后 Enter 立即补充，模型会在当前步骤结束后看到' : '继续对话，@ 技能，/ 子代理，# 文件；Enter 发送，Shift+Enter 换行'}
@@ -549,7 +467,7 @@ export function Composer({
       <ComposerToolbar
         info={info}
         busy={busy}
-        canSend={!locked && !vaultOffer && (!!input.trim() || attachments.length > 0 || originalImages.length > 0)}
+        canSend={!locked && (!!input.trim() || attachments.length > 0 || originalImages.length > 0)}
         sendLabel={retry ? '重新生成' : undefined}
         onOpenSkillPicker={() => openTriggerPicker('@')}
         onOpenAgentPicker={() => openTriggerPicker('/')}
@@ -564,15 +482,6 @@ export function Composer({
         onSend={() => void handleSend()}
         onStop={onStop}
       />
-      {vaultOffer && (
-        <VaultOfferModal
-          hits={vaultOffer.hits}
-          ambiguous={vaultOffer.ambiguous}
-          onEdit={closeVaultOffer}
-          onSaveAndSend={confirmVaultSaveAndSend}
-          onSendRaw={() => void confirmVaultSendRaw()}
-        />
-      )}
     </footer>
   )
 }

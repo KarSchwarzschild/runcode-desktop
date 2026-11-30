@@ -115,6 +115,9 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID, name, label
 	if a == nil || a.vaultOffer == nil {
 		return "", errors.New("保险箱提议通道未就绪")
 	}
+	if !vaultOfferSaveEnabled(loadRawConfig()) {
+		return "", errors.New("用户已关闭「提示保存密码和密钥」；可在设置页手动添加密码")
+	}
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		sessionID = a.liveSessionIDOrEmpty()
@@ -132,7 +135,8 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID, name, label
 	}
 	list, err := a.SaveVaultEntry(protocol.SaveVaultEntryRequest{
 		Name:  saveName,
-		Label: ans.label,
+		URL:   saveName,
+		Notes: ans.label,
 		Value: secret,
 	})
 	if err != nil {
