@@ -77,7 +77,10 @@ func (t ClipboardTool) Run(ctx context.Context, raw json.RawMessage, tc *tool.Co
 	}
 	out, err := t.user.UseVaultClipboard(ctx, sessionID, in.Name)
 	if err != nil {
-		return tool.Result{}, err
+		return tool.Result{
+			IsError: true,
+			Content: []tool.ResultContent{{Type: tool.ResultContentTypeText, Text: err.Error()}},
+		}, nil
 	}
 	return tool.Result{Content: []tool.ResultContent{{Type: tool.ResultContentTypeText, Text: out}}}, nil
 }

@@ -40,7 +40,13 @@ func (a *App) injectOrSend(sessionID, text string, images []llm.ImageSource, wit
 	if err != nil {
 		return false, wireError(err)
 	}
+	rawText := text
 	text = a.redactVaultSecretsInText(text)
+	if e, eerr := a.entryOf(sessionID); eerr == nil {
+		a.mu.Lock()
+		e.lastUserTextRaw = rawText
+		a.mu.Unlock()
+	}
 	err = a.mgr.Inject(id, text, images)
 	if err == nil {
 		return false, nil // spliced into the running turn
@@ -68,6 +74,8 @@ func (a *App) sendUserTurn(sessionID, text string, images []llm.ImageSource, wit
 	}
 	defer e.questionMu.Unlock()
 	// P1：已入库明文在后续发送中替换为标记，避免模型再次看到同一密码。
+	// 保留未脱敏原文供 offer_vault_save 校验（模型只看到脱敏后的 text）。
+	rawText := text
 	text = a.redactVaultSecretsInText(text)
 	a.mu.Lock()
 	provider, model := a.liveConfig.Provider, a.liveConfig.Model
@@ -78,7 +86,9 @@ func (a *App) sendUserTurn(sessionID, text string, images []llm.ImageSource, wit
 
 	a.mu.Lock()
 	prevText := e.lastUserText
+	prevRaw := e.lastUserTextRaw
 	e.lastUserText = text
+	e.lastUserTextRaw = rawText
 	e.turnActive = true
 	a.mu.Unlock()
 
@@ -91,6 +101,7 @@ func (a *App) sendUserTurn(sessionID, text string, images []llm.ImageSource, wit
 	if err != nil {
 		a.mu.Lock()
 		e.lastUserText = prevText
+		e.lastUserTextRaw = prevRaw
 		// A busy rejection means another turn is still running; any other
 		// failure means nothing is in flight.
 		e.turnActive = errors.Is(err, host.ErrBusy)

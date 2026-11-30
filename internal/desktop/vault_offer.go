@@ -122,6 +122,10 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID, name, label
 	if sessionID == "" {
 		sessionID = a.liveSessionIDOrEmpty()
 	}
+	// 已有相同明文：视为成功，避免「发送已脱敏 → 校验失败」死循环。
+	if existing := a.vaultNameForPlaintext(secret); existing != "" {
+		return fmt.Sprintf("该凭据已在本机保险箱中（name=%s）。请改用【本机凭据：%s】引用，勿再复述明文。", existing, existing), nil
+	}
 	if !a.userTextContainsSecret(sessionID, secret) {
 		return "", errVaultOfferNotInUser
 	}
@@ -133,12 +137,23 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID, name, label
 	if saveName == "" {
 		saveName = name
 	}
-	list, err := a.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+	url := saveName
+	notes := ans.label
+	// 备注里若带 host/URL，用作列表展示地址。
+	if host := extractHostish(notes); host != "" {
+		url = host
+	}
+	req := protocol.SaveVaultEntryRequest{
 		Name:  saveName,
-		URL:   saveName,
-		Notes: ans.label,
+		URL:   url,
+		Notes: notes,
 		Value: secret,
-	})
+	}
+	// 同名则更新，避免二次提议因重名失败。
+	if id := a.vaultIDByName(saveName); id != "" {
+		req.ID = id
+	}
+	list, err := a.SaveVaultEntry(req)
 	if err != nil {
 		return "", err
 	}
@@ -182,12 +197,19 @@ func (a *App) userTextContainsSecret(sessionID, secret string) bool {
 	}
 	a.mu.Lock()
 	e := a.entryLocked(sessionID)
-	last := ""
+	last, raw := "", ""
 	if e != nil {
 		last = e.lastUserText
+		raw = e.lastUserTextRaw
 	}
 	a.mu.Unlock()
+	if raw != "" && strings.Contains(raw, secret) {
+		return true
+	}
 	if last != "" && strings.Contains(last, secret) {
+		return true
+	}
+	if a.vaultNameForPlaintext(secret) != "" {
 		return true
 	}
 	sess, err := a.sessionHandleOf(sessionID)
@@ -208,6 +230,62 @@ func (a *App) userTextContainsSecret(sessionID, secret string) bool {
 		}
 	}
 	return false
+}
+
+func (a *App) vaultNameForPlaintext(secret string) string {
+	if a == nil || secret == "" {
+		return ""
+	}
+	for _, e := range loadRawConfig().VaultEntries {
+		if e.ValueProtected == "" || e.Name == "" {
+			continue
+		}
+		plain, ok := unprotectSecret(e.ValueProtected)
+		if ok && plain == secret {
+			return e.Name
+		}
+	}
+	return ""
+}
+
+func (a *App) vaultIDByName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	entries := loadRawConfig().VaultEntries
+	idx := findVaultByNameCI(entries, name, "")
+	if idx < 0 {
+		return ""
+	}
+	return entries[idx].ID
+}
+
+func extractHostish(s string) string {
+	s = strings.TrimSpace(s)
+	for _, p := range []string{"http://", "https://"} {
+		if i := strings.Index(s, p); i >= 0 {
+			rest := s[i:]
+			if end := strings.IndexAny(rest, " \t\n\r，。；;"); end > 0 {
+				rest = rest[:end]
+			}
+			return strings.TrimRight(rest, "/")
+		}
+	}
+	// 形如 127.0.0.1:8765
+	for i := 0; i < len(s); i++ {
+		if s[i] >= '0' && s[i] <= '9' {
+			j := i
+			for j < len(s) && (s[j] == '.' || s[j] == ':' || (s[j] >= '0' && s[j] <= '9') || (s[j] >= 'a' && s[j] <= 'z') || (s[j] >= 'A' && s[j] <= 'Z') || s[j] == '-') {
+				j++
+			}
+			frag := s[i:j]
+			if strings.Contains(frag, ".") || strings.Contains(frag, ":") {
+				return frag
+			}
+		}
+	}
+	return ""
 }
 
 func userMessageContains(m llm.Message, secret string) bool {

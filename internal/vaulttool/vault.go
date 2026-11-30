@@ -93,7 +93,11 @@ func (t Tool) Run(ctx context.Context, raw json.RawMessage, tc *tool.Context, _ 
 	}
 	out, err := t.offer.OfferVaultSave(ctx, sessionID, in.Name, in.Label, in.Secret)
 	if err != nil {
-		return tool.Result{}, err
+		// 返回带正文的 IsError，避免 UI 只显示「（无返回内容）」而把原因藏进模型侧。
+		return tool.Result{
+			IsError: true,
+			Content: []tool.ResultContent{{Type: tool.ResultContentTypeText, Text: err.Error()}},
+		}, nil
 	}
 	return tool.Result{Content: []tool.ResultContent{{Type: tool.ResultContentTypeText, Text: out}}}, nil
 }

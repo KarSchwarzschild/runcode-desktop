@@ -55,3 +55,22 @@ func TestOfferVaultSaveRequiresFields(t *testing.T) {
 		t.Fatal("expected error for missing secret")
 	}
 }
+
+func TestOfferVaultSaveSurfacesOfferErrorInResult(t *testing.T) {
+	st := &stubOfferer{err: errSentinel("用户取消了保存到保险箱")}
+	tl := New(st)
+	raw, _ := json.Marshal(map[string]string{
+		"name": "PASSWORD", "secret": "vault-test-marker-NOT-REAL",
+	})
+	res, err := tl.Run(context.Background(), raw, &tool.Context{SessionID: "s1"}, nil)
+	if err != nil {
+		t.Fatalf("Run should not return err (UI needs content): %v", err)
+	}
+	if !res.IsError || len(res.Content) == 0 || !strings.Contains(res.Content[0].Text, "取消") {
+		t.Fatalf("want IsError with message, got %+v", res)
+	}
+}
+
+type errSentinel string
+
+func (e errSentinel) Error() string { return string(e) }

@@ -95,8 +95,11 @@ type sessionEntry struct {
 	// submit, cleared when the sink adapter observes turn:end / turn:error).
 	turnActive bool
 	// lastUserText is this session's most recent user message, feeding the
-	// post-turn auto-title hook.
+	// post-turn auto-title hook. It is the redacted form sent to the model.
 	lastUserText string
+	// lastUserTextRaw is the same message before vault redaction, used only to
+	// validate offer_vault_save secrets (model never sees this field).
+	lastUserTextRaw string
 	// closed 记录引擎侧会话已经关闭。条目本身要留在表里——关闭后「已编辑」卡片
 	// 仍然可复审,直到下一个会话开出来把它替换掉。
 	closed bool

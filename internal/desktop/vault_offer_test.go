@@ -20,6 +20,44 @@ func TestOfferVaultSaveRejectsSecretNotInUserText(t *testing.T) {
 	}
 }
 
+func TestOfferVaultSaveAcceptsRawTextAfterRedaction(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret")
+	}
+	app := New(&recordingSink{})
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name: "EXISTING", URL: "EXISTING", Value: vaultTestSecret,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// 明文已在保险箱：后续发送会脱敏；再提议应直接成功，不弹窗。
+	out, err := vaultOfferer{app: app}.OfferVaultSave(context.Background(), "", "OTHER", "", vaultTestSecret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "EXISTING") {
+		t.Fatalf("expected already-saved message, got %q", out)
+	}
+}
+
+func TestOfferVaultSaveUsesLastUserTextRaw(t *testing.T) {
+	isolateConfigDir(t)
+	app := New(&recordingSink{})
+	app.vaultOffer = newVaultOfferBroker(func(string, any) {})
+	app.mu.Lock()
+	app.sessions["s_raw"] = &sessionEntry{
+		id:              "s_raw",
+		lastUserText:    "请用 【本机凭据：X】 登录",
+		lastUserTextRaw: "请用 " + vaultTestSecret + " 登录",
+	}
+	app.focused = "s_raw"
+	app.mu.Unlock()
+	if !app.userTextContainsSecret("s_raw", vaultTestSecret) {
+		t.Fatal("raw text should satisfy secret check after redaction")
+	}
+}
+
 func TestOfferVaultSaveConfirmPersistsWithoutPlainResult(t *testing.T) {
 	isolateConfigDir(t)
 	if _, ok := protectSecret("probe"); !ok {
