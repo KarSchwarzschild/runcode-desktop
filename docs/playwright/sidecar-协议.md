@@ -1,4 +1,4 @@
-# Playwright Sidecar JSONL 协议（一期）
+# Playwright Sidecar JSONL 协议（任意 HTTP(S) 升级）
 
 Go 宿主与 Node sidecar 之间：**一行一条 JSON**，UTF-8，stdin/stdout。stderr 仅日志，不得承载业务应答。
 
@@ -17,7 +17,7 @@ Go 宿主与 Node sidecar 之间：**一行一条 JSON**，UTF-8，stdin/stdout�
 
 - `RUNCODE_PW_USER_DATA`：隔离 profile 目录（每会话一代一份）
 - `RUNCODE_PW_HEADLESS=0`：一期默认有界面
-- `RUNCODE_PW_ORIGIN`：已绑定的试点 origin（如 `http://127.0.0.1:8765`），sidecar 侧二次校验
+- `RUNCODE_PW_ORIGIN`：已废弃，sidecar 不再读取
 
 ## Request 公共字段
 
@@ -54,7 +54,7 @@ Go 宿主与 Node sidecar 之间：**一行一条 JSON**，UTF-8，stdin/stdout�
 }
 ```
 
-失败（跨源 / 非绑定 origin）：
+失败（非 http(s)、非法 URL 或 userinfo）：
 
 ```json
 {
@@ -62,7 +62,7 @@ Go 宿主与 Node sidecar 之间：**一行一条 JSON**，UTF-8，stdin/stdout�
   "ok": false,
   "error": {
     "code": "ORIGIN_DENIED",
-    "message": "只允许已绑定的试点来源 http://127.0.0.1:8765，拒绝 http://127.0.0.1:9999/…"
+    "message": "只允许 http/https，拒绝 file:"
   }
 }
 ```
@@ -70,9 +70,11 @@ Go 宿主与 Node sidecar 之间：**一行一条 JSON**，UTF-8，stdin/stdout�
 约束：
 
 - 仅 `http:` / `https:`
-- host 必须是绑定 origin 的 host+port
-- 跟随重定向时，**每一跳**都校验；任一跳越界则失败并尽量停在安全态
-- 禁止 `file:`、下载触发、新窗口不绑定时直接拒绝
+- 任意 host/port 均可
+- 禁止 URL userinfo
+- 跟随重定向时允许跨 host；每个 document navigation 仍须满足 http(s)
+- `file:`、`about:`、`data:` 和自定义 scheme 不得作为页面导航
+- 页面子资源继续遵循浏览器兼容语义；`file:` 子资源会中止
 
 ### `snapshot`
 
@@ -166,7 +168,7 @@ Go 宿主与 Node sidecar 之间：**一行一条 JSON**，UTF-8，stdin/stdout�
 
 | code | 含义 |
 |---|---|
-| `ORIGIN_DENIED` | 越出绑定来源 |
+| `ORIGIN_DENIED` | 非 http(s)、非法 URL 或 userinfo；名称因兼容保留 |
 | `STALE_REF` | 快照/引用过期 |
 | `NOT_FOUND` | ref 不存在 |
 | `NOT_UNIQUE` | 定位不唯一 |

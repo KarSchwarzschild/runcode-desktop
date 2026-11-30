@@ -18,8 +18,6 @@ import { mkdtempSync } from "node:fs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PILOT = join(__dirname, "pilot");
-const ORIGIN = "http://127.0.0.1:8765";
-const BAIT = "http://127.0.0.1:8766";
 
 function assert(cond, msg) {
   if (!cond) throw new Error(msg);
@@ -30,11 +28,16 @@ function contentType(p) {
   return "application/octet-stream";
 }
 
-function startStatic(port, root) {
+function startStatic(root, redirectTo = "") {
   const hits = { count: 0 };
   const server = createServer((req, res) => {
     hits.count += 1;
     let path = req.url.split("?")[0];
+    if (path === "/redirect-to-secondary" && redirectTo) {
+      res.writeHead(302, { location: redirectTo });
+      res.end();
+      return;
+    }
     if (path === "/") path = "/index.html";
     const file = join(root, path.replace(/^\//, ""));
     if (!file.startsWith(root) || !existsSync(file)) {
@@ -46,7 +49,10 @@ function startStatic(port, root) {
     res.end(readFileSync(file));
   });
   return new Promise((resolve, reject) => {
-    server.listen(port, "127.0.0.1", () => resolve({ server, hits }));
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      resolve({ server, hits, origin: `http://127.0.0.1:${port}` });
+    });
     server.on("error", reject);
   });
 }
@@ -56,7 +62,6 @@ function startSidecar(userData) {
     cwd: __dirname,
     env: {
       ...process.env,
-      RUNCODE_PW_ORIGIN: ORIGIN,
       RUNCODE_PW_HEADLESS: process.env.RUNCODE_PW_HEADLESS || "1",
       RUNCODE_PW_USER_DATA: userData,
     },
@@ -118,17 +123,14 @@ async function main() {
   }
 
   const userData = mkdtempSync(join(tmpdir(), "runcode-pw-accept-"));
-  const primary = await startStatic(8765, PILOT);
-  // Bait server: empty root still counts hits if navigated.
-  const baitRoot = PILOT; // same files; we only care that hits stay 0 on denied nav
-  const bait = await startStatic(8766, baitRoot);
-  const baitHitsBefore = bait.hits.count;
+  const secondary = await startStatic(PILOT);
+  const primary = await startStatic(PILOT, `${secondary.origin}/index.html`);
 
   const sc = startSidecar(userData);
   await sc.readyWait;
   console.log("ready ok");
 
-  let r = await sc.call("navigate", { url: `${ORIGIN}/form.html` });
+  let r = await sc.call("navigate", { url: `${primary.origin}/form.html` });
   assert(r.ok, `navigate failed: ${JSON.stringify(r)}`);
   console.log("navigate ok", r.result.url);
 
@@ -175,23 +177,28 @@ async function main() {
   assert(!r.ok && r.error?.code === "STALE_REF", `want STALE_REF, got ${JSON.stringify(r)}`);
   console.log("STALE_REF ok");
 
-  const baitBeforeNav = bait.hits.count;
-  r = await sc.call("navigate", { url: `${BAIT}/` });
-  assert(!r.ok && r.error?.code === "ORIGIN_DENIED", `want ORIGIN_DENIED, got ${JSON.stringify(r)}`);
-  // Give a moment; hits should not increase from a successful document load.
-  await new Promise((r) => setTimeout(r, 200));
+  r = await sc.call("navigate", { url: `${secondary.origin}/index.html` });
+  assert(r.ok, `second-origin navigate failed: ${JSON.stringify(r)}`);
+  console.log("second origin ok", r.result.url);
+
+  r = await sc.call("navigate", { url: `${primary.origin}/redirect-to-secondary` });
+  assert(r.ok, `cross-origin redirect failed: ${JSON.stringify(r)}`);
   assert(
-    bait.hits.count === baitBeforeNav,
-    `bait server hits increased (${baitHitsBefore} -> ${bait.hits.count}); navigation leaked`,
+    String(r.result.url || "").startsWith(`${secondary.origin}/`),
+    `redirect final URL=${r.result.url}`,
   );
-  console.log("ORIGIN_DENIED ok; bait hits=", bait.hits.count);
+  console.log("cross-origin redirect ok", r.result.url);
+
+  r = await sc.call("navigate", { url: "file:///C:/Windows" });
+  assert(!r.ok && r.error?.code === "ORIGIN_DENIED", `want ORIGIN_DENIED, got ${JSON.stringify(r)}`);
+  console.log("invalid scheme denied");
 
   r = await sc.call("shutdown", {});
   assert(r.ok, `shutdown failed: ${JSON.stringify(r)}`);
   console.log("shutdown ok");
 
   primary.server.close();
-  bait.server.close();
+  secondary.server.close();
   // Child should exit shortly.
   await new Promise((r) => setTimeout(r, 500));
   if (!sc.child.killed && sc.child.exitCode == null) {

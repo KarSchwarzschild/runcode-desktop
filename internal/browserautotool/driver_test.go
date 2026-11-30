@@ -31,10 +31,12 @@ func TestDriverPilotLoop(t *testing.T) {
 	t.Setenv(SidecarDirEnv, dir)
 
 	pilot := filepath.Join(dir, "pilot")
-	primary := servePilot(t, "127.0.0.1:8765", pilot)
+	primary := servePilot(t, "127.0.0.1:0", pilot)
 	defer primary.Close()
-	secondary := servePilot(t, "127.0.0.1:8766", pilot)
+	primaryURL := "http://" + primary.Addr().String()
+	secondary := servePilot(t, "127.0.0.1:0", pilot)
 	defer secondary.Close()
+	secondaryURL := "http://" + secondary.Addr().String()
 
 	userData := t.TempDir()
 	d := NewDriver(dir, "node", userData)
@@ -42,7 +44,7 @@ func TestDriverPilotLoop(t *testing.T) {
 	defer cancel()
 	defer func() { _ = d.Close(context.Background()) }()
 
-	if _, err := d.Navigate(ctx, "http://127.0.0.1:8765/form.html"); err != nil {
+	if _, err := d.Navigate(ctx, primaryURL+"/form.html"); err != nil {
 		t.Fatal(err)
 	}
 	snap, err := d.Snapshot(ctx, 200)
@@ -90,7 +92,7 @@ func TestDriverPilotLoop(t *testing.T) {
 	if ce, ok := err.(*Error); !ok || ce.Code != CodeStaleRef {
 		t.Fatalf("err=%v", err)
 	}
-	if _, err := d.Navigate(ctx, "http://127.0.0.1:8766/"); err != nil {
+	if _, err := d.Navigate(ctx, secondaryURL+"/"); err != nil {
 		t.Fatalf("second HTTP origin: %v", err)
 	}
 	_, err = d.Navigate(ctx, "file:///C:/Windows")

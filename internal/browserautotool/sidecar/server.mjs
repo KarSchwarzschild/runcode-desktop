@@ -6,7 +6,6 @@
  * Protocol: docs/playwright/sidecar-协议.md (Desktop copy under playwright/)
  *
  * Env:
- *   RUNCODE_PW_ORIGIN      required bound origin (e.g. http://127.0.0.1:8765)
  *   RUNCODE_PW_USER_DATA   optional isolated profile dir
  *   RUNCODE_PW_HEADLESS    "1"/"true" = headless; default headed (0)
  *
@@ -49,21 +48,7 @@ function fail(id, code, message) {
   reply(id, { ok: false, error: { code, message } });
 }
 
-function boundOrigin() {
-  const raw = (process.env.RUNCODE_PW_ORIGIN || "").trim();
-  if (!raw) return null;
-  try {
-    return new URL(raw);
-  } catch {
-    return null;
-  }
-}
-
-function originKey(u) {
-  return `${u.protocol}//${u.host}`;
-}
-
-function assertURLAllowed(rawURL, origin) {
+function assertURLAllowed(rawURL) {
   let u;
   try {
     u = new URL(rawURL);
@@ -82,13 +67,6 @@ function assertURLAllowed(rawURL, origin) {
       ok: false,
       code: "ORIGIN_DENIED",
       message: "URL 不得包含嵌入式凭据",
-    };
-  }
-  if (originKey(u) !== originKey(origin)) {
-    return {
-      ok: false,
-      code: "ORIGIN_DENIED",
-      message: `只允许已绑定的试点来源 ${originKey(origin)}，拒绝 ${rawURL}`,
     };
   }
   return { ok: true, url: u };
@@ -159,16 +137,11 @@ async function ensureBrowser() {
   browser = context.browser();
   page = context.pages()[0] || (await context.newPage());
 
-  // Abort navigations that leave the bound origin (every hop).
+  // Re-check every top-level/frame document navigation, including redirects.
   await page.route("**/*", async (route) => {
     const req = route.request();
-    const origin = boundOrigin();
-    if (!origin) {
-      await route.abort("blockedbyclient");
-      return;
-    }
     if (req.isNavigationRequest() || req.resourceType() === "document") {
-      const check = assertURLAllowed(req.url(), origin);
+      const check = assertURLAllowed(req.url());
       if (!check.ok) {
         await route.abort("blockedbyclient");
         return;
@@ -290,12 +263,7 @@ function requireFreshRef(id, snapshotIdArg, ref) {
 }
 
 async function handleNavigate(id, args) {
-  const origin = boundOrigin();
-  if (!origin) {
-    fail(id, "ORIGIN_DENIED", "缺少 RUNCODE_PW_ORIGIN，拒绝导航");
-    return;
-  }
-  const check = assertURLAllowed(String(args?.url || ""), origin);
+  const check = assertURLAllowed(String(args?.url || ""));
   if (!check.ok) {
     fail(id, check.code, check.message);
     return;
@@ -313,7 +281,7 @@ async function handleNavigate(id, args) {
       timeout: 30_000,
     });
     const finalURL = page.url();
-    const finalCheck = assertURLAllowed(finalURL, origin);
+    const finalCheck = assertURLAllowed(finalURL);
     if (!finalCheck.ok) {
       fail(id, finalCheck.code, finalCheck.message);
       return;
@@ -504,13 +472,6 @@ async function dispatch(msg) {
 }
 
 function main() {
-  const origin = boundOrigin();
-  if (!origin) {
-    log("RUNCODE_PW_ORIGIN missing or invalid; navigate will fail until set");
-  } else {
-    log("bound origin", originKey(origin));
-  }
-
   process.stdout.write(
     JSON.stringify({ type: "ready", protocolVersion: PROTOCOL_VERSION }) + "\n",
   );

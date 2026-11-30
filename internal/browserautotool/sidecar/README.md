@@ -19,12 +19,11 @@ npx playwright install chromium   # 可选；CDN 不通时可依赖本机 Edge/C
 npm run accept
 ```
 
-覆盖：navigate → snapshot → type → click → 观测「已提交：alice」→ STALE_REF → ORIGIN_DENIED。
+覆盖：navigate → snapshot → type → click → 观测「已提交：alice」→ 第二 HTTP origin → 跨 origin 302 → STALE_REF → 非法 scheme 拒绝。自动验收使用操作系统分配的临时端口，不依赖公网或固定 8765/8766。
 
 ## 手工启动
 
 ```powershell
-$env:RUNCODE_PW_ORIGIN="http://127.0.0.1:8765"
 $env:RUNCODE_PW_HEADLESS="1"
 node server.mjs
 ```
