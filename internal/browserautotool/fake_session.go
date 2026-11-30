@@ -8,8 +8,6 @@ import (
 
 // FakeSession is an in-memory Session for unit tests (no Chromium).
 type FakeSession struct {
-	Origin string
-
 	mu         sync.Mutex
 	navigates  int
 	snapshotID string
@@ -19,9 +17,6 @@ type FakeSession struct {
 	lastTitle  string
 	bodyText   string
 }
-
-// BoundOrigin implements Session.
-func (f *FakeSession) BoundOrigin() string { return f.Origin }
 
 // NavigateCounts returns how many times Navigate was called (after origin gate in tools).
 func (f *FakeSession) NavigateCounts() int {

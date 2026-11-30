@@ -39,7 +39,7 @@ func browserAutoKey(sessionID, generation string) string {
 }
 
 // Bind returns the Session for this opened instance, creating a Driver lazily.
-func (r *browserAutoRegistry) Bind(sessionID, generation, origin string) browserautotool.Session {
+func (r *browserAutoRegistry) Bind(sessionID, generation string) browserautotool.Session {
 	key := browserAutoKey(sessionID, generation)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -47,7 +47,7 @@ func (r *browserAutoRegistry) Bind(sessionID, generation, origin string) browser
 		return s
 	}
 	userData := filepath.Join(os.TempDir(), "runcode-pw", sanitizeFilePart(sessionID)+"-"+sanitizeFilePart(generation))
-	d := browserautotool.NewDriver(origin, "", "", userData)
+	d := browserautotool.NewDriver("", "", userData)
 	r.byKey[key] = d
 	return d
 }
@@ -103,7 +103,7 @@ func (a *App) ensureBrowserAuto() *browserAutoRegistry {
 // we therefore do not add them to oaEgressTools. If that policy ever gains a
 // "silent network" class for automation, revisit this comment.
 func (a *App) registerBrowserAutoTools(sctxID, generation string, cfg *engine.Config, opts *engine.Options) {
-	enabled, origin, ok := browserAutoConfig()
+	enabled, _, ok := browserAutoConfig()
 	if !ok {
 		if enabled {
 			debugLog("browser auto enabled but origin invalid; tools not registered")
@@ -111,7 +111,7 @@ func (a *App) registerBrowserAutoTools(sctxID, generation string, cfg *engine.Co
 		return
 	}
 	reg := a.ensureBrowserAuto()
-	sess := reg.Bind(sctxID, generation, origin)
+	sess := reg.Bind(sctxID, generation)
 	opts.ExtraTools = append(opts.ExtraTools, browserautotool.All(sess)...)
 	appendSystemPrompt(cfg, browserAutoPrompt)
 }

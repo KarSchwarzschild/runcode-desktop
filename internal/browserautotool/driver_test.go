@@ -33,11 +33,11 @@ func TestDriverPilotLoop(t *testing.T) {
 	pilot := filepath.Join(dir, "pilot")
 	primary := servePilot(t, "127.0.0.1:8765", pilot)
 	defer primary.Close()
-	bait := servePilot(t, "127.0.0.1:8766", pilot)
-	defer bait.Close()
+	secondary := servePilot(t, "127.0.0.1:8766", pilot)
+	defer secondary.Close()
 
 	userData := t.TempDir()
-	d := NewDriver("http://127.0.0.1:8765", dir, "node", userData)
+	d := NewDriver(dir, "node", userData)
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	defer func() { _ = d.Close(context.Background()) }()
@@ -90,9 +90,12 @@ func TestDriverPilotLoop(t *testing.T) {
 	if ce, ok := err.(*Error); !ok || ce.Code != CodeStaleRef {
 		t.Fatalf("err=%v", err)
 	}
-	_, err = d.Navigate(ctx, "http://127.0.0.1:8766/")
+	if _, err := d.Navigate(ctx, "http://127.0.0.1:8766/"); err != nil {
+		t.Fatalf("second HTTP origin: %v", err)
+	}
+	_, err = d.Navigate(ctx, "file:///C:/Windows")
 	if err == nil {
-		t.Fatal("want ORIGIN_DENIED")
+		t.Fatal("want file URL denied")
 	}
 	if ce, ok := err.(*Error); !ok || ce.Code != CodeOriginDenied {
 		t.Fatalf("err=%v", err)

@@ -23,10 +23,9 @@ const SidecarDirEnv = "RUNCODE_PW_SIDECAR_DIR"
 // Driver is a Session backed by the Node Playwright sidecar (JSONL).
 // Start is lazy on first Navigate/Snapshot.
 type Driver struct {
-	origin     string
 	sidecarDir string
 	nodeBin    string
-	userData  string
+	userData   string
 
 	mu      sync.Mutex
 	cmd     *exec.Cmd
@@ -49,18 +48,14 @@ type driverReply struct {
 }
 
 // NewDriver builds a not-yet-started sidecar session.
-func NewDriver(origin, sidecarDir, nodeBin, userData string) *Driver {
+func NewDriver(sidecarDir, nodeBin, userData string) *Driver {
 	return &Driver{
-		origin:     origin,
 		sidecarDir: sidecarDir,
 		nodeBin:    nodeBin,
 		userData:   userData,
 		pending:    make(map[string]chan driverReply),
 	}
 }
-
-// BoundOrigin implements Session.
-func (d *Driver) BoundOrigin() string { return d.origin }
 
 // Close implements Session (idempotent).
 func (d *Driver) Close(ctx context.Context) error {
@@ -98,7 +93,7 @@ func (d *Driver) Close(ctx context.Context) error {
 }
 
 func (d *Driver) Navigate(ctx context.Context, rawURL string) (NavigateResult, error) {
-	if err := AllowURL(d.origin, rawURL); err != nil {
+	if err := AllowURL(rawURL); err != nil {
 		return NavigateResult{}, err
 	}
 	raw, err := d.call(ctx, "navigate", map[string]any{"url": rawURL})
@@ -275,7 +270,6 @@ func (d *Driver) ensureStarted(ctx context.Context) error {
 	cmd := exec.CommandContext(context.Background(), node, script)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
-		"RUNCODE_PW_ORIGIN="+d.origin,
 		"RUNCODE_PW_USER_DATA="+userData,
 		"RUNCODE_PW_HEADLESS="+envOrHeadless(),
 	)

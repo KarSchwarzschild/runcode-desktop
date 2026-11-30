@@ -47,17 +47,17 @@ func TestConfigureSessionRegistersBrowserAutoWhenEnabled(t *testing.T) {
 
 func TestBrowserAutoRegistryIsolatesSessions(t *testing.T) {
 	reg := newBrowserAutoRegistry()
-	a := reg.Bind("s1", "g1", "http://127.0.0.1:8765")
-	b := reg.Bind("s2", "g1", "http://127.0.0.1:8765")
+	a := reg.Bind("s1", "g1")
+	b := reg.Bind("s2", "g1")
 	if a == b {
 		t.Fatal("different sessions must not share the same Session value")
 	}
-	a2 := reg.Bind("s1", "g1", "http://127.0.0.1:8765")
+	a2 := reg.Bind("s1", "g1")
 	if a != a2 {
 		t.Fatal("same id+generation must reuse Session")
 	}
 	reg.Close("s1", "g1")
-	a3 := reg.Bind("s1", "g1", "http://127.0.0.1:8765")
+	a3 := reg.Bind("s1", "g1")
 	if a3 == a {
 		t.Fatal("after Close, Bind must create a new Session")
 	}

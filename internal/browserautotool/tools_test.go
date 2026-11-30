@@ -8,7 +8,7 @@ import (
 )
 
 func TestAllNamesAndOrder(t *testing.T) {
-	tools := All(&FakeSession{Origin: "http://127.0.0.1:8765"})
+	tools := All(&FakeSession{})
 	want := []string{NameNavigate, NameSnapshot, NameClick, NameType}
 	if len(tools) != len(want) {
 		t.Fatalf("len=%d want %d", len(tools), len(want))
@@ -23,29 +23,10 @@ func TestAllNamesAndOrder(t *testing.T) {
 	}
 }
 
-func TestNavigateRejectsForeignOriginWithoutCallingSession(t *testing.T) {
-	fake := &FakeSession{Origin: "http://127.0.0.1:8765"}
+func TestNavigateAllowsAnotherHTTPHost(t *testing.T) {
+	fake := &FakeSession{}
 	tl := navigateTool{sess: fake}
 	raw, _ := json.Marshal(map[string]string{"url": "http://127.0.0.1:8766/"})
-	res, err := tl.Run(context.Background(), raw, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res.IsError {
-		t.Fatalf("want is_error result, got %#v", res)
-	}
-	if fake.NavigateCounts() != 0 {
-		t.Fatalf("session.Navigate called %d times; origin gate must reject first", fake.NavigateCounts())
-	}
-	if !strings.Contains(res.Content[0].Text, "8765") && !strings.Contains(res.Content[0].Text, "拒绝") {
-		t.Fatalf("message=%q", res.Content[0].Text)
-	}
-}
-
-func TestNavigateAllowsBoundOrigin(t *testing.T) {
-	fake := &FakeSession{Origin: "http://127.0.0.1:8765"}
-	tl := navigateTool{sess: fake}
-	raw, _ := json.Marshal(map[string]string{"url": "http://127.0.0.1:8765/form.html"})
 	res, err := tl.Run(context.Background(), raw, nil, nil)
 	if err != nil || res.IsError {
 		t.Fatalf("err=%v res=%#v", err, res)
@@ -55,8 +36,24 @@ func TestNavigateAllowsBoundOrigin(t *testing.T) {
 	}
 }
 
+func TestNavigateRejectsInvalidURLWithoutCallingSession(t *testing.T) {
+	fake := &FakeSession{}
+	tl := navigateTool{sess: fake}
+	raw, _ := json.Marshal(map[string]string{"url": "file:///C:/Windows"})
+	res, err := tl.Run(context.Background(), raw, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.IsError {
+		t.Fatalf("want is_error result, got %#v", res)
+	}
+	if fake.NavigateCounts() != 0 {
+		t.Fatalf("session.Navigate called %d times; URL gate must reject first", fake.NavigateCounts())
+	}
+}
+
 func TestClickStaleSnapshot(t *testing.T) {
-	fake := &FakeSession{Origin: "http://127.0.0.1:8765"}
+	fake := &FakeSession{}
 	_, _ = fake.Navigate(context.Background(), "http://127.0.0.1:8765/form.html")
 	_, _ = fake.Snapshot(context.Background(), 200)
 	tl := clickTool{sess: fake}
@@ -71,7 +68,7 @@ func TestClickStaleSnapshot(t *testing.T) {
 }
 
 func TestTypeDoesNotEchoPlaintext(t *testing.T) {
-	fake := &FakeSession{Origin: "http://127.0.0.1:8765"}
+	fake := &FakeSession{}
 	_, _ = fake.Navigate(context.Background(), "http://127.0.0.1:8765/form.html")
 	snap, _ := fake.Snapshot(context.Background(), 200)
 	secret := "alice-secret-token"
@@ -100,7 +97,7 @@ func TestTypeDoesNotEchoPlaintext(t *testing.T) {
 }
 
 func TestTypeRejectsPasswordAndFile(t *testing.T) {
-	fake := &FakeSession{Origin: "http://127.0.0.1:8765"}
+	fake := &FakeSession{}
 	_, _ = fake.Navigate(context.Background(), "http://127.0.0.1:8765/form.html")
 	snap, _ := fake.Snapshot(context.Background(), 200)
 	tl := typeTool{sess: fake}
@@ -129,12 +126,30 @@ func TestTypeRejectsPasswordAndFile(t *testing.T) {
 	}
 }
 
-func TestAllowURL(t *testing.T) {
-	bound := "http://127.0.0.1:8765"
-	if err := AllowURL(bound, "http://127.0.0.1:8765/form.html"); err != nil {
-		t.Fatal(err)
+func TestAllowURLAllowsArbitraryHTTPHosts(t *testing.T) {
+	for _, rawURL := range []string{
+		"http://127.0.0.1:8765/form.html",
+		"http://127.0.0.1:8766/",
+		"https://example.com/a",
+		"https://internal.example/path",
+	} {
+		if err := AllowURL(rawURL); err != nil {
+			t.Fatalf("AllowURL(%q): %v", rawURL, err)
+		}
 	}
-	if err := AllowURL(bound, "http://127.0.0.1:8766/"); err == nil {
-		t.Fatal("expected deny")
+}
+
+func TestAllowURLRejectsNonHTTPAndUserinfo(t *testing.T) {
+	for _, rawURL := range []string{
+		"",
+		"not-a-url",
+		"file:///C:/Windows",
+		"about:blank",
+		"data:text/html,hello",
+		"https://user:pass@example.com",
+	} {
+		if err := AllowURL(rawURL); err == nil {
+			t.Fatalf("AllowURL(%q) unexpectedly succeeded", rawURL)
+		}
 	}
 }

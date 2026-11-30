@@ -11,8 +11,6 @@ import (
 // Implementations must be safe for serial use from a single turn; IsConcurrencySafe
 // on the tools is false, so the engine will not parallelize them.
 type Session interface {
-	// BoundOrigin returns the pilot origin (scheme://host[:port]) this session may touch.
-	BoundOrigin() string
 	Navigate(ctx context.Context, rawURL string) (NavigateResult, error)
 	Snapshot(ctx context.Context, maxNodes int) (SnapshotResult, error)
 	Click(ctx context.Context, snapshotID, ref string) error
@@ -53,15 +51,15 @@ type TypeResult struct {
 
 // Error codes stable for mapping (match sidecar-协议.md).
 const (
-	CodeOriginDenied         = "ORIGIN_DENIED"
-	CodeStaleRef             = "STALE_REF"
-	CodeNotFound             = "NOT_FOUND"
-	CodeNotUnique            = "NOT_UNIQUE"
-	CodeUnsupportedControl   = "UNSUPPORTED_CONTROL"
-	CodeTimeout              = "TIMEOUT"
-	CodeCancelled            = "CANCELLED"
-	CodeDependency           = "DEPENDENCY"
-	CodeInternal             = "INTERNAL"
+	CodeOriginDenied       = "ORIGIN_DENIED"
+	CodeStaleRef           = "STALE_REF"
+	CodeNotFound           = "NOT_FOUND"
+	CodeNotUnique          = "NOT_UNIQUE"
+	CodeUnsupportedControl = "UNSUPPORTED_CONTROL"
+	CodeTimeout            = "TIMEOUT"
+	CodeCancelled          = "CANCELLED"
+	CodeDependency         = "DEPENDENCY"
+	CodeInternal           = "INTERNAL"
 )
 
 // Error is a coded automation failure.
@@ -84,24 +82,17 @@ func coded(code, msg string) error {
 	return &Error{Code: code, Message: msg}
 }
 
-// AllowURL reports whether rawURL is http(s) under bound origin's host:port.
-func AllowURL(boundOrigin, rawURL string) error {
-	bound, err := url.Parse(strings.TrimSpace(boundOrigin))
-	if err != nil || bound.Scheme == "" || bound.Host == "" {
-		return coded(CodeOriginDenied, "绑定来源无效，拒绝导航")
-	}
+// AllowURL reports whether rawURL is a navigable HTTP(S) URL without embedded credentials.
+func AllowURL(rawURL string) error {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
 		return coded(CodeOriginDenied, "无效 URL："+rawURL)
 	}
-	if u.Scheme != "http" && u.Scheme != "https" {
+	if !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") || u.Hostname() == "" {
 		return coded(CodeOriginDenied, "只允许 http/https，拒绝 "+u.Scheme)
 	}
 	if u.User != nil {
 		return coded(CodeOriginDenied, "URL 不得包含嵌入式凭据")
 	}
-	if strings.EqualFold(u.Host, bound.Host) && strings.EqualFold(u.Scheme, bound.Scheme) {
-		return nil
-	}
-	return coded(CodeOriginDenied, fmt.Sprintf("只允许已绑定的试点来源 %s://%s，拒绝 %s", bound.Scheme, bound.Host, rawURL))
+	return nil
 }
