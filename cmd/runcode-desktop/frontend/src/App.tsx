@@ -430,7 +430,7 @@ export default function App() {
         <VaultToolOfferModal
           req={vaultOffer.current}
           remaining={vaultOffer.remaining}
-          onAccept={(name, label) => vaultOffer.accept(vaultOffer.current!.id, name, label)}
+          onAccept={(fields) => vaultOffer.accept(vaultOffer.current!.id, fields)}
           onReject={() => vaultOffer.reject(vaultOffer.current!.id)}
         />
       )}

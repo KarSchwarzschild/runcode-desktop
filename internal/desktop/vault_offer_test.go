@@ -8,13 +8,16 @@ import (
 	"time"
 
 	"github.com/wt68/runcode/internal/protocol"
+	"github.com/wt68/runcode/internal/vaulttool"
 )
 
 func TestOfferVaultSaveRejectsSecretNotInUserText(t *testing.T) {
 	isolateConfigDir(t)
 	app := New(&recordingSink{})
 	app.vaultOffer = newVaultOfferBroker(func(string, any) {})
-	_, err := vaultOfferer{app: app}.OfferVaultSave(context.Background(), "", "PASSWORD", "", vaultTestSecret)
+	_, err := vaultOfferer{app: app}.OfferVaultSave(context.Background(), "", vaulttool.Offer{
+		Name: "PASSWORD", Secret: vaultTestSecret, URL: "http://x",
+	})
 	if err == nil || !strings.Contains(err.Error(), "未出现") {
 		t.Fatalf("expected not-in-user error, got %v", err)
 	}
@@ -31,8 +34,9 @@ func TestOfferVaultSaveAcceptsRawTextAfterRedaction(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// 明文已在保险箱：后续发送会脱敏；再提议应直接成功，不弹窗。
-	out, err := vaultOfferer{app: app}.OfferVaultSave(context.Background(), "", "OTHER", "", vaultTestSecret)
+	out, err := vaultOfferer{app: app}.OfferVaultSave(context.Background(), "", vaulttool.Offer{
+		Name: "OTHER", URL: "http://x", Secret: vaultTestSecret,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +73,9 @@ func TestOfferVaultSaveConfirmPersistsWithoutPlainResult(t *testing.T) {
 		if name == protocol.EventVaultOfferRequest {
 			r := payload.(protocol.VaultOfferRequest)
 			reqID = r.ID
+			if r.URL == "" || r.Username != "testuser" {
+				t.Errorf("offer request fields: %+v", r)
+			}
 		}
 	})
 	app.mu.Lock()
@@ -78,7 +85,9 @@ func TestOfferVaultSaveConfirmPersistsWithoutPlainResult(t *testing.T) {
 
 	done := make(chan string, 1)
 	go func() {
-		out, err := vaultOfferer{app: app}.OfferVaultSave(context.Background(), "s_offer", "PASSWORD", "note", vaultTestSecret)
+		out, err := vaultOfferer{app: app}.OfferVaultSave(context.Background(), "s_offer", vaulttool.Offer{
+			URL: "http://127.0.0.1:8765/", Username: "testuser", Secret: vaultTestSecret, Notes: "登录",
+		})
 		if err != nil {
 			done <- "err:" + err.Error()
 			return
@@ -93,7 +102,9 @@ func TestOfferVaultSaveConfirmPersistsWithoutPlainResult(t *testing.T) {
 	if reqID == "" {
 		t.Fatal("no offer request emitted")
 	}
-	if err := app.AnswerVaultOffer(protocol.AnswerVaultOfferRequest{ID: reqID, Name: "PASSWORD", Label: "note"}); err != nil {
+	if err := app.AnswerVaultOffer(protocol.AnswerVaultOfferRequest{
+		ID: reqID, URL: "http://127.0.0.1:8765/", Username: "testuser", Notes: "登录",
+	}); err != nil {
 		t.Fatal(err)
 	}
 	out := <-done
@@ -104,8 +115,11 @@ func TestOfferVaultSaveConfirmPersistsWithoutPlainResult(t *testing.T) {
 		t.Fatalf("tool result leaked secret: %s", out)
 	}
 	list := app.ListVaultEntries()
-	if len(list.Entries) != 1 || list.Entries[0].Name != "PASSWORD" {
+	if len(list.Entries) != 1 || list.Entries[0].Username != "testuser" {
 		t.Fatalf("list=%+v", list)
+	}
+	if list.Entries[0].URL != "http://127.0.0.1:8765/" {
+		t.Fatalf("url=%q", list.Entries[0].URL)
 	}
 	raw, _ := json.Marshal(list)
 	if strings.Contains(string(raw), vaultTestSecret) {

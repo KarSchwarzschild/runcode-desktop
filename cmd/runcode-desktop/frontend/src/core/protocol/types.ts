@@ -194,10 +194,13 @@ export interface AgentSaveRequest {
   scope: string;
 }
 
-// Mirrors protocol.AnswerVaultOfferRequest. AnswerVaultOfferRequest 用户确认保存时带回的可编辑字段（明文仍以服务端 pending 为准）。
+// Mirrors protocol.AnswerVaultOfferRequest. AnswerVaultOfferRequest 用户确认保存时带回的可编辑字段（密码明文仍以服务端 pending 为准）。
 export interface AnswerVaultOfferRequest {
   id: string;
-  name: string;
+  name?: string;
+  url: string;
+  username?: string;
+  notes?: string;
   label?: string;
 }
 
@@ -1166,11 +1169,14 @@ export interface VaultOfferDone {
   id: string;
 }
 
-// Mirrors protocol.VaultOfferRequest. VaultOfferRequest 发给前端的确认载荷。
+// Mirrors protocol.VaultOfferRequest. VaultOfferRequest 发给前端的确认载荷（对齐设置页详情字段）。
 export interface VaultOfferRequest {
   id: string;
   sessionId: string;
-  name: string;
+  name?: string;
+  url: string;
+  username?: string;
+  notes?: string;
   label?: string;
   secret: string;
 }

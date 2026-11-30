@@ -2,10 +2,17 @@
 import { useCallback, useEffect, useState } from 'react'
 import { answerVaultOffer, cancelVaultOffer, onEvent, type VaultOfferRequest } from '@/core/bridge'
 
+export interface VaultOfferAcceptFields {
+  url: string
+  username: string
+  notes: string
+  name?: string
+}
+
 export interface VaultOfferController {
   current: VaultOfferRequest | null
   remaining: number
-  accept: (id: string, name: string, label: string) => void
+  accept: (id: string, fields: VaultOfferAcceptFields) => void
   reject: (id: string) => void
 }
 
@@ -25,9 +32,15 @@ export function useVaultOffer(): VaultOfferController {
 
   const drop = useCallback((id: string) => setQueue((q) => q.filter((x) => x.id !== id)), [])
 
-  const accept = useCallback((id: string, name: string, label: string) => {
+  const accept = useCallback((id: string, fields: VaultOfferAcceptFields) => {
     drop(id)
-    void answerVaultOffer({ id, name, label }).catch(() => {})
+    void answerVaultOffer({
+      id,
+      url: fields.url,
+      username: fields.username,
+      notes: fields.notes,
+      name: fields.name,
+    }).catch(() => {})
   }, [drop])
 
   const reject = useCallback((id: string) => {

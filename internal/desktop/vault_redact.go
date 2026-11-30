@@ -11,11 +11,13 @@ import (
 func (a *App) vaultSystemPrompt() string {
 	var b strings.Builder
 	b.WriteString("## Local password vault\n")
-	b.WriteString("Users may paste account passwords or API keys in natural language. ")
+	b.WriteString("Users may paste a site URL, username, and password. ")
 	b.WriteString("If long-term storage would help, call `")
 	b.WriteString(vaulttool.Name)
-	b.WriteString("` with an exact `secret` substring from a recent user message. ")
-	b.WriteString("The user must confirm in the app. After a successful save, refer to 【本机凭据：NAME】 and do not repeat plaintext. ")
+	b.WriteString("` **once** with `url`, `username`, and `secret` (the password only). ")
+	b.WriteString("Never save the username as `secret`, and never make two calls to store username and password separately. ")
+	b.WriteString("`secret` must be an exact substring of a recent user message. ")
+	b.WriteString("The user confirms in the app. After success, refer to 【本机凭据：NAME】 and do not repeat plaintext. ")
 	b.WriteString("Saving does **not** inject environment variables.\n")
 	b.WriteString("To let the user paste a saved secret themselves, call `")
 	b.WriteString(vaulttool.UseClipboard)

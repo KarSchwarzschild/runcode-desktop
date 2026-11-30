@@ -1,14 +1,21 @@
-// 模型 offer_vault_save 后的确认窗：存入保险箱或拒绝。按住眼睛窥视明文。
-import { useEffect, useState } from 'react'
+// 模型 offer_vault_save 确认窗：与设置页详情同形（网站/用户名/密码/备注）。
+import { useEffect, useState, type ReactNode } from 'react'
 import { BTN, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'
 import { Icon } from '@/ui/icons'
 import { isComposingKey } from '@/ui/keys'
 import type { VaultOfferRequest } from '@/core/bridge'
 
-function maskValue(value: string): string {
-  if (value.length <= 4) return '••••'
-  return `${value.slice(0, 2)}${'•'.repeat(Math.min(12, value.length - 4))}${value.slice(-2)}`
+const FIELD = `${FIELD_CLS} w-full box-border`
+const LABEL_W = 'w-[84px] flex-none text-[12px] text-muted leading-none pt-2.5'
+
+function FieldRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 min-w-0">
+      <div className={LABEL_W}>{label}</div>
+      <div className="flex-1 min-w-0">{children}</div>
+    </div>
+  )
 }
 
 export function VaultToolOfferModal({
@@ -19,20 +26,22 @@ export function VaultToolOfferModal({
 }: {
   req: VaultOfferRequest
   remaining?: number
-  onAccept: (name: string, label: string) => void
+  onAccept: (fields: { url: string; username: string; notes: string; name?: string }) => void
   onReject: () => void
 }) {
-  const [name, setName] = useState(req.name || 'SECRET')
-  const [label, setLabel] = useState(req.label || '')
+  const [url, setUrl] = useState(req.url || '')
+  const [username, setUsername] = useState(req.username || '')
+  const [notes, setNotes] = useState(req.notes || req.label || '')
   const [busy, setBusy] = useState(false)
   const [peeking, setPeeking] = useState(false)
 
   useEffect(() => {
-    setName(req.name || 'SECRET')
-    setLabel(req.label || '')
+    setUrl(req.url || '')
+    setUsername(req.username || '')
+    setNotes(req.notes || req.label || '')
     setBusy(false)
     setPeeking(false)
-  }, [req.id, req.name, req.label, req.secret])
+  }, [req.id, req.url, req.username, req.notes, req.label, req.secret])
 
   useEffect(() => {
     if (!peeking) return
@@ -41,81 +50,102 @@ export function VaultToolOfferModal({
     return () => window.removeEventListener('blur', hide)
   }, [peeking])
 
+  const canSave = url.trim().length > 0 && !busy
+
   const save = () => {
-    if (busy || !name.trim()) return
+    if (!canSave) return
     setBusy(true)
-    onAccept(name.trim(), label)
+    onAccept({
+      url: url.trim(),
+      username: username.trim(),
+      notes: notes.trim(),
+      name: req.name,
+    })
   }
 
   const stopPeek = () => setPeeking(false)
 
   return (
     <div className="fixed inset-0 bg-[rgba(30,33,50,0.32)] backdrop-blur-[2px] flex items-center justify-center z-30 anim-rise">
-      <div className="w-[520px] max-w-[92vw] bg-surface rounded-2xl p-[22px] shadow-modal">
-        <h3 className="m-0 mb-3.5 text-[16px] font-bold flex items-center gap-2.5">
-          <span className="w-[9px] h-[9px] rounded-[3px] bg-amber" />存入本机保险箱？
+      <div className="w-[400px] max-w-[92vw] bg-surface rounded-xl p-3.5 shadow-modal flex flex-col gap-2">
+        <h3 className="m-0 text-[15px] font-bold flex items-center gap-2">
+          <span className="w-[8px] h-[8px] rounded-[3px] bg-amber" />存入本机保险箱？
         </h3>
-        <p className="m-0 mb-3 text-[13px] text-ink">
-          模型提议将对话中的凭据保存到本机保险箱。确认后<strong>不会</strong>注入终端或授权代登录；后续发送会尽量用标记替换同一明文。
+        <p className="m-0 text-[12px] text-muted leading-snug">
+          确认后<strong className="text-ink">不会</strong>注入终端或授权代登录；后续发送会尽量用标记替换同一明文。
         </p>
         {remaining > 0 && (
-          <p className="m-0 mb-3 text-[12px] text-muted">还有 {remaining} 个待确认</p>
+          <p className="m-0 text-[12px] text-muted">还有 {remaining} 个待确认</p>
         )}
-        <div className="text-[12px] text-muted mb-1.5">掩码预览</div>
-        <div className="relative mb-3">
-          <pre className="m-0 font-mono text-[12px] text-ink bg-surface2 border border-line2 rounded-lg pl-3 pr-10 py-2.5 whitespace-pre-wrap break-all max-h-28 overflow-auto">
-            {peeking ? req.secret : maskValue(req.secret)}
-          </pre>
-          <button
-            type="button"
-            className={`absolute right-1.5 top-1.5 inline-flex items-center justify-center w-7 h-7 rounded-field border-none bg-transparent cursor-pointer select-none ${peeking ? 'text-primaryink' : 'text-faint hover:text-ink2'}`}
-            title="按住显示完整内容"
-            aria-label="按住显示完整内容"
-            aria-pressed={peeking}
-            disabled={busy}
-            onPointerDown={(e) => {
-              if (e.button !== 0) return
-              e.preventDefault()
-              e.currentTarget.setPointerCapture(e.pointerId)
-              setPeeking(true)
-            }}
-            onPointerUp={stopPeek}
-            onPointerCancel={stopPeek}
-            onLostPointerCapture={stopPeek}
-            onContextMenu={(e) => e.preventDefault()}
+
+        <FieldRow label="网站或服务器">
+          <input
+            className={FIELD}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            placeholder="https://example.com 或 host:port"
+            autoFocus
             onKeyDown={(e) => {
               if (isComposingKey(e)) return
-              if (e.key === ' ' || e.key === 'Enter') {
-                e.preventDefault()
-                setPeeking(true)
-              }
+              if (e.key === 'Escape') { e.preventDefault(); onReject() }
             }}
-            onKeyUp={(e) => {
-              if (e.key === ' ' || e.key === 'Enter') setPeeking(false)
-            }}
-            onBlur={stopPeek}
-          >
-            <Icon name="eye" size={16} />
-          </button>
-        </div>
-        <label className="block text-[13px] text-ink mb-1.5">凭据名称</label>
-        <input
-          className={`${FIELD_CLS} mb-2`}
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => {
-            if (isComposingKey(e)) return
-            if (e.key === 'Enter') { e.preventDefault(); save() }
-            if (e.key === 'Escape') { e.preventDefault(); onReject() }
-          }}
-        />
-        <label className="block text-[13px] text-ink mb-1.5">备注（可选）</label>
-        <input className={`${FIELD_CLS} mb-3`} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="仅本机可见" />
-        <div className="flex flex-wrap justify-end gap-2">
-          <button type="button" className={`${BTN} px-4`} disabled={busy} onClick={onReject}>
+          />
+        </FieldRow>
+
+        <FieldRow label="用户名">
+          <input
+            className={FIELD}
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
+            placeholder="可选"
+          />
+        </FieldRow>
+
+        <FieldRow label="密码">
+          <div className="relative min-w-0">
+            <input
+              className={`${FIELD} pr-9 font-mono`}
+              type={peeking ? 'text' : 'password'}
+              readOnly
+              value={peeking ? req.secret : '••••••••'}
+              tabIndex={-1}
+            />
+            <button
+              type="button"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink p-1"
+              title="按住查看"
+              disabled={busy}
+              onMouseDown={() => setPeeking(true)}
+              onMouseUp={stopPeek}
+              onMouseLeave={stopPeek}
+              onTouchStart={(e) => { e.preventDefault(); setPeeking(true) }}
+              onTouchEnd={stopPeek}
+            >
+              <Icon name="eye" size={14} />
+            </button>
+          </div>
+        </FieldRow>
+
+        <FieldRow label="备注">
+          <textarea
+            className={`${FIELD} min-h-[52px] max-h-[120px] resize-y py-2`}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="未添加任何备注"
+            rows={2}
+          />
+        </FieldRow>
+
+        <div className="flex items-center justify-end gap-1.5 pt-0.5">
+          <button type="button" className={`${BTN} px-4 py-1.5 text-[12px]`} disabled={busy} onClick={onReject}>
             拒绝
           </button>
-          <button type="button" className={`${BTN} ${BTN_PRIMARY} px-5`} disabled={busy || !name.trim()} onClick={save}>
+          <button
+            type="button"
+            className={`${BTN} ${BTN_PRIMARY} px-4 py-1.5 text-[12px]`}
+            disabled={!canSave}
+            onClick={save}
+          >
             {busy ? '保存中…' : '存入保险箱'}
           </button>
         </div>

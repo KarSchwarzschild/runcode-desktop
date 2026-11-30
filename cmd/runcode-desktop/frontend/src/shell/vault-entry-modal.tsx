@@ -1,5 +1,5 @@
-// 密码保险箱详情：URL + 用户名 + 密码 + 备注；无站点图标；布局紧凑。
-import { useEffect, useState } from 'react'
+// 密码保险箱详情：URL + 用户名 + 密码 + 备注；无站点图标；标签列固定宽，输入框左缘对齐。
+import { useEffect, useState, type ReactNode } from 'react'
 import { BTN, BTN_DANGER, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'
 import { InlineError } from '@/ui/feedback'
@@ -28,6 +28,19 @@ export function draftFromEntry(e: VaultEntryView): VaultEntryDraft {
   }
 }
 
+const FIELD = `${FIELD_CLS} w-full box-border`
+/** 最长标签「网站或服务器」定宽，保证右侧输入框左缘齐平。 */
+const LABEL_W = 'w-[84px] flex-none text-[12px] text-muted leading-none pt-2.5'
+
+function FieldRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 min-w-0">
+      <div className={LABEL_W}>{label}</div>
+      <div className="flex-1 min-w-0">{children}</div>
+    </div>
+  )
+}
+
 export function VaultEntryModal({
   draft,
   editing,
@@ -48,6 +61,7 @@ export function VaultEntryModal({
   onClose: () => void
 }) {
   const isNew = !draft.id
+  const writable = editing || isNew
   const [peek, setPeek] = useState('')
   const [peekErr, setPeekErr] = useState('')
   const [showPlain, setShowPlain] = useState(false)
@@ -63,7 +77,7 @@ export function VaultEntryModal({
     (isNew ? draft.value.length > 0 : true) &&
     !busy
 
-  const passwordDisplay = editing
+  const passwordDisplay = writable
     ? draft.value
     : showPlain
       ? peek
@@ -72,7 +86,7 @@ export function VaultEntryModal({
         : ''
 
   const startPeek = async () => {
-    if (!draft.id || editing) {
+    if (!draft.id || writable) {
       setShowPlain(true)
       return
     }
@@ -97,51 +111,48 @@ export function VaultEntryModal({
       onClick={onClose}
     >
       <div
-        className="w-[440px] max-w-[92vw] bg-surface rounded-2xl p-5 shadow-modal flex flex-col gap-3"
+        className="w-[400px] max-w-[92vw] bg-surface rounded-xl p-3.5 shadow-modal flex flex-col gap-2"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="min-w-0">
-          <div className="text-[12px] text-muted mb-1">网站或服务器</div>
-          {editing || isNew ? (
+        <FieldRow label="网站或服务器">
+          {writable ? (
             <input
-              className={FIELD_CLS}
+              className={FIELD}
               placeholder="https://example.com 或 host:port"
               value={draft.url}
               onChange={(e) => onChange({ ...draft, url: e.target.value })}
               autoFocus={isNew}
             />
           ) : (
-            <div className="text-[15px] font-medium text-ink break-all leading-snug">{draft.url || '—'}</div>
+            <div className={`${FIELD} break-all leading-snug`}>{draft.url || '—'}</div>
           )}
-        </div>
+        </FieldRow>
 
-        <label className="block min-w-0">
-          <span className="text-[12px] text-muted">用户名</span>
+        <FieldRow label="用户名">
           <input
-            className={`${FIELD_CLS} mt-1`}
-            disabled={!editing && !isNew}
+            className={FIELD}
+            disabled={!writable}
             value={draft.username}
             onChange={(e) => onChange({ ...draft, username: e.target.value })}
             placeholder="可选"
           />
-        </label>
+        </FieldRow>
 
-        <label className="block min-w-0">
-          <span className="text-[12px] text-muted">密码</span>
-          <div className="relative mt-1">
+        <FieldRow label="密码">
+          <div className="relative min-w-0">
             <input
-              className={`${FIELD_CLS} pr-10`}
-              type={editing || isNew ? (showPlain ? 'text' : 'password') : showPlain ? 'text' : 'password'}
+              className={`${FIELD} pr-9`}
+              type={showPlain ? 'text' : 'password'}
               autoComplete="new-password"
-              disabled={!editing && !isNew}
-              value={editing || isNew ? draft.value : passwordDisplay}
+              disabled={!writable}
+              value={passwordDisplay}
               onChange={(e) => onChange({ ...draft, value: e.target.value })}
               placeholder={isNew ? '必填' : editing ? '留空则保留原密码' : ''}
-              readOnly={!editing && !isNew}
+              readOnly={!writable}
             />
             <button
               type="button"
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-[12px] text-muted hover:text-ink px-1"
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink p-1"
               title="按住查看"
               onMouseDown={() => void startPeek()}
               onMouseUp={endPeek}
@@ -155,55 +166,49 @@ export function VaultEntryModal({
               <Icon name="eye" size={14} />
             </button>
           </div>
-          {peekErr && <InlineError variant="text">{peekErr}</InlineError>}
-        </label>
+          {peekErr && <div className="mt-1"><InlineError variant="text">{peekErr}</InlineError></div>}
+        </FieldRow>
 
-        <label className="block min-w-0">
-          <span className="text-[12px] text-muted">备注</span>
+        <FieldRow label="备注">
           <textarea
-            className={`${FIELD_CLS} mt-1 min-h-[72px] resize-y`}
-            disabled={!editing && !isNew}
+            className={`${FIELD} min-h-[52px] max-h-[120px] resize-y py-2`}
+            disabled={!writable}
             value={draft.notes}
             onChange={(e) => onChange({ ...draft, notes: e.target.value })}
             placeholder="未添加任何备注"
+            rows={2}
           />
-        </label>
+        </FieldRow>
 
-        <div className="flex items-center justify-between gap-2 pt-1">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <div className="flex items-center gap-1.5">
             {!isNew && !editing && (
-              <button type="button" className={`${BTN} px-4`} disabled={busy} onClick={onBeginEdit}>
+              <button type="button" className={`${BTN} px-3 py-1.5 text-[12px]`} disabled={busy} onClick={onBeginEdit}>
                 修改
               </button>
             )}
             {!isNew && onDelete && (
-              <button type="button" className={`${BTN} ${BTN_DANGER} px-4`} disabled={busy} onClick={() => void onDelete()}>
+              <button type="button" className={`${BTN} ${BTN_DANGER} px-3 py-1.5 text-[12px]`} disabled={busy} onClick={() => void onDelete()}>
                 删除
               </button>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {(editing || isNew) && (
+          <div className="flex items-center gap-1.5">
+            {writable && (
               <button
                 type="button"
-                className={`${BTN} ${BTN_PRIMARY} px-5`}
+                className={`${BTN} ${BTN_PRIMARY} px-4 py-1.5 text-[12px]`}
                 disabled={!canSave}
                 onClick={() => void onSave()}
               >
-                {busy ? '保存中…' : isNew ? '保存' : '保存修改'}
+                {busy ? '保存中…' : '保存'}
               </button>
             )}
             <button
               type="button"
-              className={`${BTN} ${!editing && !isNew ? BTN_PRIMARY : ''} px-5`}
+              className={`${BTN} ${!writable ? BTN_PRIMARY : ''} px-4 py-1.5 text-[12px]`}
               disabled={busy}
-              onClick={() => {
-                if (editing && !isNew) {
-                  void onSave()
-                  return
-                }
-                onClose()
-              }}
+              onClick={onClose}
             >
               完成
             </button>

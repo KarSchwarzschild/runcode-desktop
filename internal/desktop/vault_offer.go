@@ -2,6 +2,7 @@ package desktop
 
 // 模型 offer_vault_save → 弹窗确认 → 写入保险箱。
 // 明文只在 pending 与确认事件载荷里短暂存在；工具回给模型的字符串不含明文。
+// 一次提议对应一条登录凭据（url / username / password / notes）。
 
 import (
 	"context"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/wt68/runcode/internal/protocol"
+	"github.com/wt68/runcode/internal/vaulttool"
 	"gitlab.ouc-online.com.cn/aibase/agentloop/llm"
 )
 
@@ -24,9 +26,11 @@ var (
 )
 
 type vaultOfferAnswer struct {
-	accept bool
-	name   string
-	label  string
+	accept   bool
+	name     string
+	url      string
+	username string
+	notes    string
 }
 
 type vaultOfferPending struct {
@@ -50,11 +54,11 @@ func newVaultOfferBroker(emit func(string, any)) *vaultOfferBroker {
 	}
 }
 
-func (b *vaultOfferBroker) ask(ctx context.Context, sessionID, name, label, secret string) (vaultOfferAnswer, error) {
+func (b *vaultOfferBroker) ask(ctx context.Context, sessionID string, offer vaulttool.Offer) (vaultOfferAnswer, error) {
 	id := randomID()
 	ch := make(chan vaultOfferAnswer, 1)
 	b.mu.Lock()
-	b.pending[id] = &vaultOfferPending{ch: ch, secret: secret}
+	b.pending[id] = &vaultOfferPending{ch: ch, secret: offer.Secret}
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()
@@ -62,8 +66,16 @@ func (b *vaultOfferBroker) ask(ctx context.Context, sessionID, name, label, secr
 		b.mu.Unlock()
 		b.emit(protocol.EventVaultOfferDone, protocol.VaultOfferDone{ID: id})
 	}()
+	notes := offer.Notes
 	b.emit(protocol.EventVaultOfferRequest, protocol.VaultOfferRequest{
-		ID: id, SessionID: sessionID, Name: name, Label: label, Secret: secret,
+		ID:        id,
+		SessionID: sessionID,
+		Name:      offer.Name,
+		URL:       offer.URL,
+		Username:  offer.Username,
+		Notes:     notes,
+		Label:     notes,
+		Secret:    offer.Secret,
 	})
 
 	timer := time.NewTimer(b.timeout)
@@ -81,15 +93,16 @@ func (b *vaultOfferBroker) ask(ctx context.Context, sessionID, name, label, secr
 	}
 }
 
-func (b *vaultOfferBroker) answer(id, name, label string) {
+func (b *vaultOfferBroker) answer(id string, ans vaultOfferAnswer) {
 	b.mu.Lock()
 	p := b.pending[id]
 	b.mu.Unlock()
 	if p == nil {
 		return
 	}
+	ans.accept = true
 	select {
-	case p.ch <- vaultOfferAnswer{accept: true, name: name, label: label}:
+	case p.ch <- ans:
 	default:
 	}
 }
@@ -110,7 +123,7 @@ func (b *vaultOfferBroker) cancel(id string) {
 // vaultOfferer 单独类型，避免在 App 上导出带 context 的方法被 Wails/protogen 当成命令。
 type vaultOfferer struct{ app *App }
 
-func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID, name, label, secret string) (string, error) {
+func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offer vaulttool.Offer) (string, error) {
 	a := v.app
 	if a == nil || a.vaultOffer == nil {
 		return "", errors.New("保险箱提议通道未就绪")
@@ -122,49 +135,80 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID, name, label
 	if sessionID == "" {
 		sessionID = a.liveSessionIDOrEmpty()
 	}
-	// 已有相同明文：视为成功，避免「发送已脱敏 → 校验失败」死循环。
-	if existing := a.vaultNameForPlaintext(secret); existing != "" {
+	if existing := a.vaultNameForPlaintext(offer.Secret); existing != "" {
 		return fmt.Sprintf("该凭据已在本机保险箱中（name=%s）。请改用【本机凭据：%s】引用，勿再复述明文。", existing, existing), nil
 	}
-	if !a.userTextContainsSecret(sessionID, secret) {
+	if !a.userTextContainsSecret(sessionID, offer.Secret) {
 		return "", errVaultOfferNotInUser
 	}
-	ans, err := a.vaultOffer.ask(ctx, sessionID, name, label, secret)
+	// 补全展示用 URL
+	if offer.URL == "" {
+		if host := extractHostish(offer.Notes); host != "" {
+			offer.URL = host
+		} else if offer.Name != "" {
+			offer.URL = offer.Name
+		}
+	}
+	ans, err := a.vaultOffer.ask(ctx, sessionID, offer)
 	if err != nil {
 		return "", err
 	}
+	url := strings.TrimSpace(ans.url)
+	if url == "" {
+		url = offer.URL
+	}
+	if url == "" {
+		url = offer.Name
+	}
+	username := strings.TrimSpace(ans.username)
+	if username == "" {
+		username = offer.Username
+	}
+	notes := strings.TrimSpace(ans.notes)
+	if notes == "" {
+		notes = offer.Notes
+	}
 	saveName := strings.TrimSpace(ans.name)
 	if saveName == "" {
-		saveName = name
-	}
-	url := saveName
-	notes := ans.label
-	// 备注里若带 host/URL，用作列表展示地址。
-	if host := extractHostish(notes); host != "" {
-		url = host
+		saveName = strings.TrimSpace(offer.Name)
 	}
 	req := protocol.SaveVaultEntryRequest{
-		Name:  saveName,
-		URL:   url,
-		Notes: notes,
-		Value: secret,
+		Name:     saveName, // 空则 SaveVaultEntry 从 url 派生
+		URL:      url,
+		Username: username,
+		Notes:    notes,
+		Value:    offer.Secret,
 	}
-	// 同名则更新，避免二次提议因重名失败。
-	if id := a.vaultIDByName(saveName); id != "" {
-		req.ID = id
+	if saveName != "" {
+		if id := a.vaultIDByName(saveName); id != "" {
+			req.ID = id
+		}
 	}
 	list, err := a.SaveVaultEntry(req)
 	if err != nil {
 		return "", err
 	}
-	id := ""
+	id, name := "", saveName
 	for _, e := range list.Entries {
-		if strings.EqualFold(e.Name, saveName) {
-			id = e.ID
+		if url != "" && strings.EqualFold(e.URL, url) && e.Username == username {
+			id, name = e.ID, e.Name
 			break
 		}
 	}
-	return fmt.Sprintf("已存入本机保险箱：name=%s id=%s。请改用【本机凭据：%s】引用，勿再复述明文。保存≠注入终端或授权登录。", saveName, id, saveName), nil
+	if id == "" && len(list.Entries) > 0 {
+		// 回退：按派生名或末条
+		for _, e := range list.Entries {
+			if saveName != "" && strings.EqualFold(e.Name, saveName) {
+				id, name = e.ID, e.Name
+				break
+			}
+		}
+	}
+	if id == "" && len(list.Entries) > 0 {
+		e := list.Entries[len(list.Entries)-1]
+		id, name = e.ID, e.Name
+	}
+	return fmt.Sprintf("已存入本机保险箱：name=%s id=%s url=%s。请改用【本机凭据：%s】引用，勿再复述明文。保存≠注入终端或授权登录。", name, id, url, name), nil
 }
 
 func (a *App) AnswerVaultOffer(req protocol.AnswerVaultOfferRequest) error {
@@ -175,7 +219,16 @@ func (a *App) AnswerVaultOffer(req protocol.AnswerVaultOfferRequest) error {
 	if id == "" {
 		return wireError(errors.New("缺少请求 id"))
 	}
-	a.vaultOffer.answer(id, req.Name, req.Label)
+	notes := strings.TrimSpace(req.Notes)
+	if notes == "" {
+		notes = strings.TrimSpace(req.Label)
+	}
+	a.vaultOffer.answer(id, vaultOfferAnswer{
+		name:     strings.TrimSpace(req.Name),
+		url:      strings.TrimSpace(req.URL),
+		username: strings.TrimSpace(req.Username),
+		notes:    notes,
+	})
 	return nil
 }
 
@@ -272,7 +325,6 @@ func extractHostish(s string) string {
 			return strings.TrimRight(rest, "/")
 		}
 	}
-	// 形如 127.0.0.1:8765
 	for i := 0; i < len(s); i++ {
 		if s[i] >= '0' && s[i] <= '9' {
 			j := i
