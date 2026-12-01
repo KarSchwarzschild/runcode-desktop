@@ -1,31 +1,32 @@
-import { useCallback, useEffect, useState } from 'react'
-import { answerVaultEnv, cancelVaultEnv, onEvent, type VaultEnvRequest } from '@/core/bridge'
+import { useCallback } from 'react'
+import { answerVaultEnv, cancelVaultEnv, errText, type VaultEnvRequest } from '@/core/bridge'
+import { useVaultQueue } from './use-vault-queue'
 
-export function useVaultEnv() {
-  const [queue, setQueue] = useState<VaultEnvRequest[]>([])
-
-  useEffect(() => {
-    const offReq = onEvent('vault:env_request', (r) =>
-      setQueue((q) => [...q.filter((x) => x.id !== r.id), r]),
-    )
-    const offDone = onEvent('vault:env_done', (d) => setQueue((q) => q.filter((x) => x.id !== d.id)))
-    return () => {
-      offReq()
-      offDone()
-    }
-  }, [])
-
-  const drop = useCallback((id: string) => setQueue((q) => q.filter((x) => x.id !== id)), [])
+export function useVaultEnv(onError?: (message: string) => void) {
+  const { current, remaining, drop, restore } = useVaultQueue<VaultEnvRequest>(
+    'vault:env_request',
+    'vault:env_done',
+  )
 
   const accept = useCallback((id: string) => {
-    drop(id)
-    void answerVaultEnv(id).catch(() => {})
-  }, [drop])
+    const req = current?.id === id ? current : null
+    void answerVaultEnv(id)
+      .then(() => drop(id))
+      .catch((e) => {
+        if (req) restore(req)
+        onError?.(errText(e))
+      })
+  }, [current, drop, onError, restore])
 
   const reject = useCallback((id: string) => {
-    drop(id)
-    void cancelVaultEnv(id).catch(() => {})
-  }, [drop])
+    const req = current?.id === id ? current : null
+    void cancelVaultEnv(id)
+      .then(() => drop(id))
+      .catch((e) => {
+        if (req) restore(req)
+        onError?.(errText(e))
+      })
+  }, [current, drop, onError, restore])
 
-  return { current: queue[0] ?? null, remaining: Math.max(0, queue.length - 1), accept, reject }
+  return { current, remaining, accept, reject }
 }

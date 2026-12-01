@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
-import { answerVaultCollect, cancelVaultCollect, onEvent, type VaultCollectRequest } from '@/core/bridge'
+import { useCallback } from 'react'
+import { answerVaultCollect, cancelVaultCollect, errText, type VaultCollectRequest } from '@/core/bridge'
+import { useVaultQueue } from './use-vault-queue'
 
 export interface VaultCollectAcceptFields {
   url: string
@@ -9,24 +10,14 @@ export interface VaultCollectAcceptFields {
   password: string
 }
 
-export function useVaultCollect() {
-  const [queue, setQueue] = useState<VaultCollectRequest[]>([])
-
-  useEffect(() => {
-    const offReq = onEvent('vault:collect_request', (r) =>
-      setQueue((q) => [...q.filter((x) => x.id !== r.id), r]),
-    )
-    const offDone = onEvent('vault:collect_done', (d) => setQueue((q) => q.filter((x) => x.id !== d.id)))
-    return () => {
-      offReq()
-      offDone()
-    }
-  }, [])
-
-  const drop = useCallback((id: string) => setQueue((q) => q.filter((x) => x.id !== id)), [])
+export function useVaultCollect(onError?: (message: string) => void) {
+  const { current, remaining, drop, restore } = useVaultQueue<VaultCollectRequest>(
+    'vault:collect_request',
+    'vault:collect_done',
+  )
 
   const accept = useCallback((id: string, fields: VaultCollectAcceptFields) => {
-    drop(id)
+    const req = current?.id === id ? current : null
     void answerVaultCollect({
       id,
       url: fields.url,
@@ -34,13 +25,23 @@ export function useVaultCollect() {
       notes: fields.notes,
       envKey: fields.envKey,
       password: fields.password,
-    }).catch(() => {})
-  }, [drop])
+    })
+      .then(() => drop(id))
+      .catch((e) => {
+        if (req) restore(req)
+        onError?.(errText(e))
+      })
+  }, [current, drop, onError, restore])
 
   const reject = useCallback((id: string) => {
-    drop(id)
-    void cancelVaultCollect(id).catch(() => {})
-  }, [drop])
+    const req = current?.id === id ? current : null
+    void cancelVaultCollect(id)
+      .then(() => drop(id))
+      .catch((e) => {
+        if (req) restore(req)
+        onError?.(errText(e))
+      })
+  }, [current, drop, onError, restore])
 
-  return { current: queue[0] ?? null, remaining: Math.max(0, queue.length - 1), accept, reject }
+  return { current, remaining, accept, reject }
 }
