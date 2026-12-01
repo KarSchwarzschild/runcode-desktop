@@ -148,7 +148,7 @@ func TestVaultMissingURLUsesName(t *testing.T) {
 	}
 }
 
-func TestVaultAutoLoginPersistsMockOnly(t *testing.T) {
+func TestVaultAutoLoginPersists(t *testing.T) {
 	isolateConfigDir(t)
 	app := New(&recordingSink{})
 	got, err := app.SetVaultAutoLogin(protocol.SetVaultAutoLoginRequest{AutoLogin: true})
@@ -160,13 +160,6 @@ func TestVaultAutoLoginPersistsMockOnly(t *testing.T) {
 	}
 	if !app.GetVaultSettings().AutoLogin {
 		t.Fatal("AutoLogin not persisted")
-	}
-	data, err := os.ReadFile("vault.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "vaultAutoLoginEnabled") && strings.Contains(string(data), "ToolEnv") {
-		// soft check — real guard is no business use; ensure mock API exists only in settings
 	}
 	if _, err := app.SetVaultAutoLogin(protocol.SetVaultAutoLoginRequest{AutoLogin: false}); err != nil {
 		t.Fatal(err)

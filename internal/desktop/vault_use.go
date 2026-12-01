@@ -1,6 +1,7 @@
 package desktop
 
-// P1 切片 B：唯一受信用密 —— 将保险箱条目复制到系统剪贴板。
+// 剪贴板用密：将保险箱条目复制到系统剪贴板。
+// use_vault_env 是脚本访问的主路径；剪贴板用于用户手动粘贴的备选场景。
 // 模型只传 name；明文不进工具结果、不进确认事件；不写入 ToolEnv。
 
 import (
@@ -8,9 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/atotto/clipboard"
 	"github.com/wt68/runcode/internal/protocol"
@@ -24,69 +23,34 @@ var (
 	errVaultUseMissing  = errors.New("保险箱中没有该凭据或无法解密")
 )
 
-type vaultUsePending struct {
-	ch   chan bool // true=accept
-	name string
-}
-
 type vaultUseBroker struct {
-	emit    func(name string, payload any)
-	timeout time.Duration
-
-	mu      sync.Mutex
-	pending map[string]*vaultUsePending
+	prompt *vaultPromptBroker[bool]
 }
 
 func newVaultUseBroker(emit func(string, any)) *vaultUseBroker {
 	return &vaultUseBroker{
-		emit:    emit,
-		timeout: vaultUseTimeout,
-		pending: map[string]*vaultUsePending{},
+		prompt: newVaultPromptBroker(
+			emit,
+			protocol.EventVaultUseRequest,
+			protocol.EventVaultUseDone,
+			vaultUseTimeout,
+			errVaultUseTimeout,
+			errVaultUseCanceled,
+			func(accept bool) bool { return accept },
+		),
 	}
 }
 
 func (b *vaultUseBroker) ask(ctx context.Context, sessionID, name, label string) error {
 	id := randomID()
-	ch := make(chan bool, 1)
-	b.mu.Lock()
-	b.pending[id] = &vaultUsePending{ch: ch, name: name}
-	b.mu.Unlock()
-	defer func() {
-		b.mu.Lock()
-		delete(b.pending, id)
-		b.mu.Unlock()
-		b.emit(protocol.EventVaultUseDone, protocol.VaultUseDone{ID: id})
-	}()
-	b.emit(protocol.EventVaultUseRequest, protocol.VaultUseRequest{
+	_, err := b.prompt.ask(ctx, id, protocol.VaultUseRequest{
 		ID: id, SessionID: sessionID, Name: name, Label: label, Action: "clipboard",
 	})
-
-	timer := time.NewTimer(b.timeout)
-	defer timer.Stop()
-	select {
-	case ok := <-ch:
-		if !ok {
-			return errVaultUseCanceled
-		}
-		return nil
-	case <-timer.C:
-		return errVaultUseTimeout
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return err
 }
 
 func (b *vaultUseBroker) answer(id string, accept bool) {
-	b.mu.Lock()
-	p := b.pending[id]
-	b.mu.Unlock()
-	if p == nil {
-		return
-	}
-	select {
-	case p.ch <- accept:
-	default:
-	}
+	b.prompt.answer(id, accept)
 }
 
 type vaultClipboardUser struct {
@@ -120,7 +84,6 @@ func (v vaultClipboardUser) UseVaultClipboard(ctx context.Context, sessionID, na
 	if err != nil {
 		return "", err
 	}
-	defer clearString(&plain)
 	writeClipboard := v.writeClipboard
 	if writeClipboard == nil {
 		writeClipboard = clipboard.WriteAll
@@ -179,16 +142,4 @@ func (a *App) loadVaultPlaintext(name string) (plain, label string, err error) {
 		return "", "", errVaultUseMissing
 	}
 	return p, vaultEntryNotes(e), nil
-}
-
-func clearString(s *string) {
-	if s == nil || *s == "" {
-		return
-	}
-	b := []byte(*s)
-	for i := range b {
-		b[i] = 0
-	}
-	*s = string(b[:0])
-	_ = utf8.ValidString(*s)
 }

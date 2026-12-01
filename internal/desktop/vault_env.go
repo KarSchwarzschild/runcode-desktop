@@ -1,13 +1,15 @@
 package desktop
 
-// 会话级保险箱 → Bash ToolEnv 注入（in-place 改共享 map，见 phase0-engine-notes）。
+// 会话级保险箱 → Bash ToolEnv 注入。
+//
+// engine.Config.ToolEnv 的 map 引用会挂到会话工具上下文；保险箱只在非并发工具确认后
+// 原地增删本会话条目，关闭会话时删除本会话注入的键。
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/wt68/runcode/internal/protocol"
@@ -22,67 +24,35 @@ var (
 	errVaultEnvNoLive   = errors.New("本会话工具环境尚未就绪，请重新打开会话后再试")
 )
 
-type vaultEnvPending struct {
-	ch   chan bool
-	name string
-}
-
 type vaultEnvBroker struct {
-	emit    func(name string, payload any)
-	timeout time.Duration
-	mu      sync.Mutex
-	pending map[string]*vaultEnvPending
+	prompt *vaultPromptBroker[bool]
 }
 
 func newVaultEnvBroker(emit func(string, any)) *vaultEnvBroker {
 	return &vaultEnvBroker{
-		emit: emit, timeout: vaultEnvTimeout,
-		pending: map[string]*vaultEnvPending{},
+		prompt: newVaultPromptBroker(
+			emit,
+			protocol.EventVaultEnvRequest,
+			protocol.EventVaultEnvDone,
+			vaultEnvTimeout,
+			errVaultEnvTimeout,
+			errVaultEnvCanceled,
+			func(accept bool) bool { return accept },
+		),
 	}
 }
 
 func (b *vaultEnvBroker) ask(ctx context.Context, sessionID string, view protocol.VaultEntryView, envKey, usernameEnvKey string) error {
 	id := randomID()
-	ch := make(chan bool, 1)
-	b.mu.Lock()
-	b.pending[id] = &vaultEnvPending{ch: ch, name: view.Name}
-	b.mu.Unlock()
-	defer func() {
-		b.mu.Lock()
-		delete(b.pending, id)
-		b.mu.Unlock()
-		b.emit(protocol.EventVaultEnvDone, protocol.VaultEnvDone{ID: id})
-	}()
-	b.emit(protocol.EventVaultEnvRequest, protocol.VaultEnvRequest{
+	_, err := b.prompt.ask(ctx, id, protocol.VaultEnvRequest{
 		ID: id, SessionID: sessionID, Name: view.Name,
 		URL: view.URL, Username: view.Username, EnvKey: envKey, UsernameEnvKey: usernameEnvKey,
 	})
-	timer := time.NewTimer(b.timeout)
-	defer timer.Stop()
-	select {
-	case ok := <-ch:
-		if !ok {
-			return errVaultEnvCanceled
-		}
-		return nil
-	case <-timer.C:
-		return errVaultEnvTimeout
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return err
 }
 
 func (b *vaultEnvBroker) answer(id string, accept bool) {
-	b.mu.Lock()
-	p := b.pending[id]
-	b.mu.Unlock()
-	if p == nil {
-		return
-	}
-	select {
-	case p.ch <- accept:
-	default:
-	}
+	b.prompt.answer(id, accept)
 }
 
 type vaultEnvUser struct{ app *App }
@@ -168,7 +138,6 @@ func (a *App) grantVaultEnv(sessionID, name string) error {
 	if err != nil {
 		return err
 	}
-	defer clearString(&plain)
 
 	cfg := loadRawConfig()
 	idx := findVaultByNameCI(cfg.VaultEntries, name, "")
@@ -240,30 +209,4 @@ func (a *App) clearVaultInjectLocked(e *sessionEntry) {
 		delete(e.toolEnvLive, k)
 	}
 	e.vaultEnvKeys = nil
-}
-
-// sessionVaultEnvSnapshot returns a copy of granted vault env for tests (no secrets in names-only checks).
-func (a *App) sessionVaultEnvKeys(sessionID string) []string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	e := a.entryLocked(sessionID)
-	if e == nil {
-		return nil
-	}
-	out := make([]string, 0, len(e.vaultEnvKeys))
-	for k := range e.vaultEnvKeys {
-		out = append(out, k)
-	}
-	return out
-}
-
-func (a *App) sessionToolEnvGet(sessionID, key string) (string, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	e := a.entryLocked(sessionID)
-	if e == nil || e.toolEnvLive == nil {
-		return "", false
-	}
-	v, ok := e.toolEnvLive[key]
-	return v, ok
 }

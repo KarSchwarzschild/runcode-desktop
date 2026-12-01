@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/wt68/runcode/internal/protocol"
@@ -33,41 +32,28 @@ type vaultOfferAnswer struct {
 	notes    string
 }
 
-type vaultOfferPending struct {
-	ch     chan vaultOfferAnswer
-	secret string
-}
-
 type vaultOfferBroker struct {
-	emit    func(name string, payload any)
-	timeout time.Duration
-
-	mu      sync.Mutex
-	pending map[string]*vaultOfferPending
+	prompt *vaultPromptBroker[vaultOfferAnswer]
 }
 
 func newVaultOfferBroker(emit func(string, any)) *vaultOfferBroker {
 	return &vaultOfferBroker{
-		emit:    emit,
-		timeout: vaultOfferTimeout,
-		pending: map[string]*vaultOfferPending{},
+		prompt: newVaultPromptBroker(
+			emit,
+			protocol.EventVaultOfferRequest,
+			protocol.EventVaultOfferDone,
+			vaultOfferTimeout,
+			errVaultOfferTimeout,
+			errVaultOfferCanceled,
+			func(ans vaultOfferAnswer) bool { return ans.accept },
+		),
 	}
 }
 
 func (b *vaultOfferBroker) ask(ctx context.Context, sessionID string, offer vaulttool.Offer, autoInject bool) (vaultOfferAnswer, error) {
 	id := randomID()
-	ch := make(chan vaultOfferAnswer, 1)
-	b.mu.Lock()
-	b.pending[id] = &vaultOfferPending{ch: ch, secret: offer.Secret}
-	b.mu.Unlock()
-	defer func() {
-		b.mu.Lock()
-		delete(b.pending, id)
-		b.mu.Unlock()
-		b.emit(protocol.EventVaultOfferDone, protocol.VaultOfferDone{ID: id})
-	}()
 	notes := offer.Notes
-	b.emit(protocol.EventVaultOfferRequest, protocol.VaultOfferRequest{
+	return b.prompt.ask(ctx, id, protocol.VaultOfferRequest{
 		ID:         id,
 		SessionID:  sessionID,
 		Name:       offer.Name,
@@ -78,47 +64,15 @@ func (b *vaultOfferBroker) ask(ctx context.Context, sessionID string, offer vaul
 		AutoInject: autoInject,
 		Secret:     offer.Secret,
 	})
-
-	timer := time.NewTimer(b.timeout)
-	defer timer.Stop()
-	select {
-	case ans := <-ch:
-		if !ans.accept {
-			return ans, errVaultOfferCanceled
-		}
-		return ans, nil
-	case <-timer.C:
-		return vaultOfferAnswer{}, errVaultOfferTimeout
-	case <-ctx.Done():
-		return vaultOfferAnswer{}, ctx.Err()
-	}
 }
 
 func (b *vaultOfferBroker) answer(id string, ans vaultOfferAnswer) {
-	b.mu.Lock()
-	p := b.pending[id]
-	b.mu.Unlock()
-	if p == nil {
-		return
-	}
 	ans.accept = true
-	select {
-	case p.ch <- ans:
-	default:
-	}
+	b.prompt.answer(id, ans)
 }
 
 func (b *vaultOfferBroker) cancel(id string) {
-	b.mu.Lock()
-	p := b.pending[id]
-	b.mu.Unlock()
-	if p == nil {
-		return
-	}
-	select {
-	case p.ch <- vaultOfferAnswer{accept: false}:
-	default:
-	}
+	b.prompt.cancel(id, vaultOfferAnswer{accept: false})
 }
 
 // vaultOfferer 单独类型，避免在 App 上导出带 context 的方法被 Wails/protogen 当成命令。

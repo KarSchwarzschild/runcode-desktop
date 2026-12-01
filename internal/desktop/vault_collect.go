@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/wt68/runcode/internal/protocol"
@@ -31,82 +30,40 @@ type vaultCollectAnswer struct {
 	password string
 }
 
-type vaultCollectPending struct {
-	ch chan vaultCollectAnswer
-}
-
 type vaultCollectBroker struct {
-	emit    func(name string, payload any)
-	timeout time.Duration
-	mu      sync.Mutex
-	pending map[string]*vaultCollectPending
+	prompt *vaultPromptBroker[vaultCollectAnswer]
 }
 
 func newVaultCollectBroker(emit func(string, any)) *vaultCollectBroker {
 	return &vaultCollectBroker{
-		emit:    emit,
-		timeout: vaultCollectTimeout,
-		pending: map[string]*vaultCollectPending{},
+		prompt: newVaultPromptBroker(
+			emit,
+			protocol.EventVaultCollectRequest,
+			protocol.EventVaultCollectDone,
+			vaultCollectTimeout,
+			errVaultCollectTimeout,
+			errVaultCollectCanceled,
+			func(ans vaultCollectAnswer) bool { return ans.accept },
+		),
 	}
 }
 
 func (b *vaultCollectBroker) ask(ctx context.Context, sessionID string, draft vaulttool.CollectDraft, autoInject bool) (vaultCollectAnswer, error) {
 	id := randomID()
-	ch := make(chan vaultCollectAnswer, 1)
-	b.mu.Lock()
-	b.pending[id] = &vaultCollectPending{ch: ch}
-	b.mu.Unlock()
-	defer func() {
-		b.mu.Lock()
-		delete(b.pending, id)
-		b.mu.Unlock()
-		b.emit(protocol.EventVaultCollectDone, protocol.VaultCollectDone{ID: id})
-	}()
-	b.emit(protocol.EventVaultCollectRequest, protocol.VaultCollectRequest{
+	return b.prompt.ask(ctx, id, protocol.VaultCollectRequest{
 		ID: id, SessionID: sessionID,
 		URL: draft.URL, Username: draft.Username, Notes: draft.Notes,
 		EnvKey: draft.EnvKey, Reason: draft.Reason, AutoInject: autoInject,
 	})
-	timer := time.NewTimer(b.timeout)
-	defer timer.Stop()
-	select {
-	case ans := <-ch:
-		if !ans.accept {
-			return ans, errVaultCollectCanceled
-		}
-		return ans, nil
-	case <-timer.C:
-		return vaultCollectAnswer{}, errVaultCollectTimeout
-	case <-ctx.Done():
-		return vaultCollectAnswer{}, ctx.Err()
-	}
 }
 
 func (b *vaultCollectBroker) answer(id string, ans vaultCollectAnswer) {
-	b.mu.Lock()
-	p := b.pending[id]
-	b.mu.Unlock()
-	if p == nil {
-		return
-	}
 	ans.accept = true
-	select {
-	case p.ch <- ans:
-	default:
-	}
+	b.prompt.answer(id, ans)
 }
 
 func (b *vaultCollectBroker) cancel(id string) {
-	b.mu.Lock()
-	p := b.pending[id]
-	b.mu.Unlock()
-	if p == nil {
-		return
-	}
-	select {
-	case p.ch <- vaultCollectAnswer{accept: false}:
-	default:
-	}
+	b.prompt.cancel(id, vaultCollectAnswer{accept: false})
 }
 
 type vaultCollector struct{ app *App }

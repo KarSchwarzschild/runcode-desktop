@@ -101,7 +101,7 @@ type sessionEntry struct {
 	// validate offer_vault_save secrets (model never sees this field).
 	lastUserTextRaw string
 	// toolEnvLive is the same map reference as engine.Config.ToolEnv for this
-	// session (see phase0-engine-notes). Vault grants mutate it in place.
+	// session. Vault grants mutate it in place between serialized tool calls.
 	toolEnvLive map[string]string
 	// vaultEnvKeys tracks keys this session injected so close can clear them.
 	vaultEnvKeys map[string]struct{}

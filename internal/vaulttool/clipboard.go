@@ -3,14 +3,13 @@ package vaulttool
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
 	"gitlab.ouc-online.com.cn/aibase/agentloop/tool"
 )
 
-// UseClipboard is the P1 切片 B wire name：唯一受信用密操作——复制到系统剪贴板。
+// UseClipboard 是剪贴板用密的 wire name；脚本访问的主路径是 use_vault_env。
 // 模型只能指定凭据名，不能指定命令/URL；结果不含明文。
 const UseClipboard = "use_vault_clipboard"
 
@@ -38,7 +37,7 @@ func (ClipboardTool) InputPresentation() tool.InputPresentation {
 func (ClipboardTool) Description() string {
 	return `Copy one credential from the local password vault onto the system clipboard so the user can paste it themselves (login forms, etc.).
 
-This is the only vault "use secret" action in this build. You may only pass the credential name (e.g. PASSWORD). You never receive the plaintext. The user must confirm in the app dialog.
+This is the fallback for manual paste. Prefer use_vault_env for scripts that can read Bash environment variables. You may only pass the credential name (e.g. PASSWORD). You never receive the plaintext. The user must confirm in the app dialog.
 
 Do not claim this logs into servers or injects shell environment variables. After success, tell the user the secret is on the clipboard and they should paste it where needed, then clear the clipboard when done.`
 }
@@ -62,14 +61,14 @@ func (ClipboardTool) IsConcurrencySafe() bool { return false }
 func (t ClipboardTool) Run(ctx context.Context, raw json.RawMessage, tc *tool.Context, _ chan<- tool.Event) (tool.Result, error) {
 	var in clipboardInput
 	if err := json.Unmarshal(raw, &in); err != nil {
-		return tool.Result{}, fmt.Errorf("invalid use_vault_clipboard input: %w", err)
+		return softErr(fmt.Sprintf("invalid use_vault_clipboard input: %v", err))
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	if in.Name == "" {
-		return tool.Result{}, errors.New("name is required")
+		return softErr("name is required")
 	}
 	if t.user == nil {
-		return tool.Result{}, errors.New("保险箱用密通道未就绪")
+		return softErr("保险箱用密通道未就绪")
 	}
 	sessionID := ""
 	if tc != nil {
