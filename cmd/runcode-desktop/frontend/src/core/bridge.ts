@@ -43,6 +43,12 @@ export type {
   MCPServerInput,
   McpMarketEntry,
   MemoryInfo,
+  ChatPrefScope,
+  ChatPrefEntry,
+  ChatPrefsView,
+  SaveChatPrefRequest,
+  UpdateChatPrefRequest,
+  DeleteChatPrefRequest,
   OutputLine,
   PassportModel,
   PassportStatus,
@@ -100,7 +106,7 @@ export type {
 // expose it under a collision-free name (the old handwritten bridge exported no
 // error type, so nothing depends on the bare name).
 export type { Error as ProtocolError } from './protocol/types'
-export { Events, ToolEventTypes, Decisions, ErrCodes, PlanStages, PlanStates, SkillInstallStages, UpdateStages, RuntimePackIds, RuntimeStages, ProtocolVersion } from './protocol/types'
+export { Events, ToolEventTypes, Decisions, ErrCodes, PlanStages, PlanStates, SkillInstallStages, UpdateStages, RuntimePackIds, RuntimeStages, ChatPrefScopes, ProtocolVersion } from './protocol/types'
 
 export type { PassportTenant } from './protocol/types'
 
@@ -179,6 +185,11 @@ export {
   stopRecording,
   discardRecording,
   readMemory,
+  listChatPrefs,
+  saveChatPref,
+  updateChatPref,
+  deleteChatPref,
+  setChatPrefsPersonalized,
   readProjectContext,
   reloadMCPServers,
   renderOfficePDF,

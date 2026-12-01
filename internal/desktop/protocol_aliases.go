@@ -144,6 +144,14 @@ type (
 	ProjectContextInfo = protocol.ProjectContextInfo
 	MemoryInfo         = protocol.MemoryInfo
 
+	// 我的聊天偏好（用户确认库；与引擎旧 memory 分开）。
+	ChatPrefScope          = protocol.ChatPrefScope
+	ChatPrefEntry          = protocol.ChatPrefEntry
+	ChatPrefsView          = protocol.ChatPrefsView
+	SaveChatPrefRequest    = protocol.SaveChatPrefRequest
+	UpdateChatPrefRequest  = protocol.UpdateChatPrefRequest
+	DeleteChatPrefRequest  = protocol.DeleteChatPrefRequest
+
 	// Context audit (测试版专属).
 	ContextAuditInfo = protocol.ContextAuditInfo
 )

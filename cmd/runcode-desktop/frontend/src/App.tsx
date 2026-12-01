@@ -26,6 +26,7 @@ import { useUpdate } from '@/session/use-update'
 import { TitleBar } from '@/shell/title-bar'
 import { StatusBar } from '@/shell/status-bar'
 import { ChatPane } from '@/shell/chat-pane'
+import { ChatPrefModal } from '@/shell/chat-pref-modal'
 import { PermissionModal } from '@/shell/permission-modal'
 import { AskpassModal } from '@/shell/askpass-modal'
 import { PreviewSide } from '@/shell/preview-side'
@@ -66,6 +67,8 @@ export default function App() {
 
   const drafts = useChatDrafts(focusedId)
   const { input, setInput } = drafts
+  // 记为偏好：弹窗打开时锁住 session / question / workspace，切会话后仍按原绑定校验。
+  const [chatPrefDraft, setChatPrefDraft] = useState<{ sessionId: string; questionId: string; workspace: string; text: string } | null>(null)
   const toast = useToast()
   const permissions = usePermissionQueue(focusedId)
   // sudo 密码框：请求可能来自任何一条会话（不只是当前聚焦的），所以挂在最外层。
@@ -325,6 +328,15 @@ export default function App() {
               <ArtifactActionsContext.Provider value={preview.actions}><ChatPane
                 onRetryQuestion={(id) => void questionRetry.retry(id)}
                 onEditQuestion={(id) => void questionRetry.edit(id)}
+                onSaveChatPref={(questionId, text) => {
+                  const sessionId = focusedId
+                  const workspace = session.info?.cwd ?? ''
+                  if (!sessionId || !workspace) {
+                    toast.show('当前没有可用会话工作区，无法保存偏好')
+                    return
+                  }
+                  setChatPrefDraft({ sessionId, questionId, workspace, text })
+                }}
                 questionActionsDisabled={questionRetry.disabled}
                 blocks={conversation.blocks}
                 busy={conversation.busy}
@@ -418,6 +430,16 @@ export default function App() {
           remaining={askpass.remaining}
           onAnswer={(pw) => askpass.answer(askpass.current!.id, pw)}
           onCancel={() => askpass.cancel(askpass.current!.id)}
+        />
+      )}
+      {chatPrefDraft && (
+        <ChatPrefModal
+          sessionId={chatPrefDraft.sessionId}
+          questionId={chatPrefDraft.questionId}
+          workspace={chatPrefDraft.workspace}
+          initialText={chatPrefDraft.text}
+          onClose={() => setChatPrefDraft(null)}
+          onSaved={() => toast.show('已保存到「我的聊天偏好」')}
         />
       )}
     </div>

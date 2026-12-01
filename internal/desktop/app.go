@@ -851,6 +851,10 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 	}
 	appendSystemPrompt(cfg, a.platformPrivilegePrompt())
 
+	// 我的聊天偏好：仅合格本机主会话经 MainSystemPromptAppend 注入（子代理不继承）。
+	// 闸门失败或总开关关闭时静默跳过；不写用户消息 / journal / 旧 memory。
+	a.applyChatPrefInject(sctx.ID, cfg, opts)
+
 	// Fresh edit store per session ("已编辑" undo/review), bound to the
 	// session's edit directory before the first tool can run.
 	edits := newEditStore()
