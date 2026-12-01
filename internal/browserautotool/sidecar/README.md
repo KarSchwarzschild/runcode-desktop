@@ -2,11 +2,20 @@
 
 **冻结路径：** `internal/browserautotool/sidecar/`（P2 选定；Go 宿主后续按此路径 exec）。
 
-## 一次性准备（人工 / CI，不是会话内自动）
+## 准备方式
+
+**桌面客户端（推荐）：** 首次调用 `browser_*` 时，宿主会：
+
+1. 优先用 EXE 旁的 `sidecar/`（打包脚本拷贝的）  
+2. 若缺失：把嵌入的 `server.mjs` / `package.json` / lock 写到 `%AppData%\runcode\browser-sidecar`（macOS/Linux：`UserConfigDir/runcode/browser-sidecar`）  
+3. 自动执行 `npm ci` 拉 Playwright；需要本机已有 Node ≥20（或设置页安装的 Node 运行时）  
+4. 浏览器仍回退本机 Edge/Chrome，不强制 `npx playwright install`
+
+**开发 / CI 手工：**
 
 ```powershell
 cd internal/browserautotool/sidecar
-npm install          # 生成/使用 package-lock.json；有 lock 后可用 npm ci
+npm ci
 npx playwright install chromium   # 可选；CDN 不通时可依赖本机 Edge/Chrome channel 回退
 ```
 

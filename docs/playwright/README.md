@@ -40,8 +40,8 @@ $env:RUNCODE_BROWSER_AUTO="1"
 
 - `internal/desktop/browser_auto_config.go` — 开关
 - `internal/desktop/browser_auto.go` + `app.go` — per-session registry、ExtraTools、Close
-- `internal/browserautotool/` — 四工具、Driver、URL 边界
-- `internal/browserautotool/sidecar/` — Node Playwright JSONL
+- `internal/browserautotool/` — 四工具、Driver、URL 边界、`EnsureSidecar` 自动配置
+- `internal/browserautotool/sidecar/` — Node Playwright JSONL（源码嵌入二进制；缺失时写出到 `%AppData%\runcode\browser-sidecar` 并 `npm ci`）
 
 ## 验收
 

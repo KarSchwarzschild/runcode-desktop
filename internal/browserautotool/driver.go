@@ -233,34 +233,31 @@ func (d *Driver) ensureStarted(ctx context.Context) error {
 	dir := d.sidecarDir
 	if dir == "" {
 		var err error
-		dir, err = ResolveSidecarDir()
+		dir, err = EnsureSidecar(ctx)
 		if err != nil {
-			return coded(CodeDependency, err.Error())
+			return err
 		}
 		d.sidecarDir = dir
 	}
 	script := filepath.Join(dir, "server.mjs")
 	if _, err := os.Stat(script); err != nil {
-		return coded(CodeDependency, "找不到 sidecar 脚本："+script)
-	}
-	node := d.nodeBin
-	if node == "" {
-		node = "node"
-		if runtime.GOOS == "windows" {
-			if p, err := exec.LookPath("node.exe"); err == nil {
-				node = p
-			} else if p, err := exec.LookPath("node"); err == nil {
-				node = p
-			}
-		} else if p, err := exec.LookPath("node"); err == nil {
-			node = p
+		// Retry auto-provision once if a stale absolute path was injected.
+		prov, err2 := EnsureSidecar(ctx)
+		if err2 != nil {
+			return coded(CodeDependency, "找不到 sidecar 脚本："+script+"；自动配置失败："+err2.Error())
+		}
+		dir = prov
+		d.sidecarDir = dir
+		script = filepath.Join(dir, "server.mjs")
+		if _, err = os.Stat(script); err != nil {
+			return coded(CodeDependency, "找不到 sidecar 脚本："+script)
 		}
 	}
-	if _, err := exec.LookPath(node); err != nil && !filepath.IsAbs(node) {
-		if _, err2 := os.Stat(node); err2 != nil {
-			return coded(CodeDependency, "找不到 node（请先安装 Node 或设 PATH）："+err.Error())
-		}
+	node, err := ResolveNodeBin(d.nodeBin)
+	if err != nil {
+		return coded(CodeDependency, "找不到 node（请先安装 Node ≥20 或在设置页安装 Node 运行时）："+err.Error())
 	}
+	d.nodeBin = node
 	userData := d.userData
 	if userData == "" {
 		userData = filepath.Join(os.TempDir(), fmt.Sprintf("runcode-pw-%d", os.Getpid()))
@@ -376,8 +373,9 @@ func (d *Driver) readLoop(readyCh chan<- error) {
 	sendReady(d.readErr)
 }
 
-// ResolveSidecarDir finds the frozen sidecar directory.
-// Packaged builds prefer <exeDir>/sidecar (copied by build-desktop.sh); env still overrides.
+// ResolveSidecarDir finds an already-present sidecar directory (no network).
+// Packaged builds prefer <exeDir>/sidecar; also checks the auto-install dir and
+// source-tree paths. Env RUNCODE_PW_SIDECAR_DIR still overrides.
 func ResolveSidecarDir() (string, error) {
 	if v := os.Getenv(SidecarDirEnv); v != "" {
 		return filepath.Clean(v), nil
@@ -391,6 +389,9 @@ func ResolveSidecarDir() (string, error) {
 			filepath.Join(dir, "sidecar"),
 			filepath.Join(dir, "browserautotool", "sidecar"),
 		)
+	}
+	if install, err := DefaultSidecarInstallDir(); err == nil {
+		candidates = append(candidates, install)
 	}
 	candidates = append(candidates, filepath.Join("internal", "browserautotool", "sidecar"))
 	if wd, err := os.Getwd(); err == nil {
@@ -416,7 +417,7 @@ func ResolveSidecarDir() (string, error) {
 			return c, nil
 		}
 	}
-	return "", errors.New("无法定位 sidecar（设置 RUNCODE_PW_SIDECAR_DIR）。已尝试：" + stringsJoin(tried, "; "))
+	return "", errors.New("无法定位 sidecar（将尝试自动配置）。已尝试：" + stringsJoin(tried, "; "))
 }
 
 func stringsJoin(a []string, sep string) string {
