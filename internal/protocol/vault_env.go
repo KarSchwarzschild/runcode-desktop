@@ -17,6 +17,8 @@ type VaultEnvRequest struct {
 	URL       string `json:"url,omitempty"`
 	Username  string `json:"username,omitempty"`
 	EnvKey    string `json:"envKey"`
+	// UsernameEnvKey 非空时，宿主还会注入该变量承载用户名元数据。
+	UsernameEnvKey string `json:"usernameEnvKey,omitempty"`
 }
 
 // VaultEnvDone 撤回一次请求。

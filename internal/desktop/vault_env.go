@@ -41,7 +41,7 @@ func newVaultEnvBroker(emit func(string, any)) *vaultEnvBroker {
 	}
 }
 
-func (b *vaultEnvBroker) ask(ctx context.Context, sessionID string, view protocol.VaultEntryView, envKey string) error {
+func (b *vaultEnvBroker) ask(ctx context.Context, sessionID string, view protocol.VaultEntryView, envKey, usernameEnvKey string) error {
 	id := randomID()
 	ch := make(chan bool, 1)
 	b.mu.Lock()
@@ -55,7 +55,7 @@ func (b *vaultEnvBroker) ask(ctx context.Context, sessionID string, view protoco
 	}()
 	b.emit(protocol.EventVaultEnvRequest, protocol.VaultEnvRequest{
 		ID: id, SessionID: sessionID, Name: view.Name,
-		URL: view.URL, Username: view.Username, EnvKey: envKey,
+		URL: view.URL, Username: view.Username, EnvKey: envKey, UsernameEnvKey: usernameEnvKey,
 	})
 	timer := time.NewTimer(b.timeout)
 	defer timer.Stop()
@@ -104,11 +104,16 @@ func (v vaultEnvUser) UseVaultEnv(ctx context.Context, sessionID, nameOrURL stri
 	if err != nil {
 		return "", err
 	}
-	envKey := effectiveVaultEnvKey(view)
-	if err := validateVaultEnvKey(envKey); err != nil {
+	keys, err := vaultEnvKeysForView(view)
+	if err != nil {
 		return "", err
 	}
-	if err := a.vaultEnv.ask(ctx, sessionID, view, envKey); err != nil {
+	envKey := keys[0]
+	usernameEnvKey := ""
+	if len(keys) > 1 {
+		usernameEnvKey = keys[1]
+	}
+	if err := a.vaultEnv.ask(ctx, sessionID, view, envKey, usernameEnvKey); err != nil {
 		return "", err
 	}
 	if err := a.grantVaultEnv(sessionID, view.Name); err != nil {
@@ -171,17 +176,20 @@ func (a *App) grantVaultEnv(sessionID, name string) error {
 		return errVaultEnvMissing
 	}
 	view := vaultEntryView(cfg.VaultEntries[idx])
-	envKey := effectiveVaultEnvKey(view)
-	if err := validateVaultEnvKey(envKey); err != nil {
+	keys, err := vaultEnvKeysForEntry(cfg.VaultEntries[idx])
+	if err != nil {
 		return err
 	}
-	// Reject envKey collision with another granted entry's different value later; for now check store-wide duplicate keys.
 	for i, e := range cfg.VaultEntries {
 		if i == idx {
 			continue
 		}
-		if strings.EqualFold(effectiveVaultEnvKey(vaultEntryView(e)), envKey) {
-			return fmt.Errorf("环境变量名 %s 已被凭据 %s 占用", envKey, e.Name)
+		otherKeys, err := vaultEnvKeysForEntry(e)
+		if err != nil {
+			continue
+		}
+		if conflict := vaultEnvKeyConflict(keys, otherKeys); conflict != "" {
+			return fmt.Errorf("环境变量名 %s 已被凭据 %s 占用", conflict, e.Name)
 		}
 	}
 
@@ -197,16 +205,31 @@ func (a *App) grantVaultEnv(sessionID, name string) error {
 	if e.vaultEnvKeys == nil {
 		e.vaultEnvKeys = map[string]struct{}{}
 	}
-	e.toolEnvLive[envKey] = plain
-	e.vaultEnvKeys[envKey] = struct{}{}
-	if user := strings.TrimSpace(view.Username); user != "" {
-		uk := envKey + "_USER"
-		if err := validateVaultEnvKey(uk); err == nil {
-			e.toolEnvLive[uk] = user
-			e.vaultEnvKeys[uk] = struct{}{}
+	for _, key := range keys {
+		if _, owned := e.vaultEnvKeys[key]; owned {
+			continue
+		}
+		if _, occupied := e.toolEnvLive[key]; occupied {
+			return fmt.Errorf("环境变量 %s 已被本会话占用，保险箱不会覆盖它", key)
 		}
 	}
+	envKey := keys[0]
+	e.toolEnvLive[envKey] = plain
+	e.vaultEnvKeys[envKey] = struct{}{}
+	if len(keys) > 1 {
+		usernameKey := keys[1]
+		e.toolEnvLive[usernameKey] = strings.TrimSpace(view.Username)
+		e.vaultEnvKeys[usernameKey] = struct{}{}
+	}
 	return nil
+}
+
+func (a *App) clearAllVaultInjects() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, e := range a.sessions {
+		a.clearVaultInjectLocked(e)
+	}
 }
 
 func (a *App) clearVaultInjectLocked(e *sessionEntry) {

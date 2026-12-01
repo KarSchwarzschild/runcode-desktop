@@ -40,8 +40,15 @@ func TestUseVaultClipboardConfirmCopiesWithoutLeaking(t *testing.T) {
 	})
 
 	done := make(chan string, 1)
+	written := make(chan string, 1)
 	go func() {
-		out, err := vaultClipboardUser{app: app}.UseVaultClipboard(context.Background(), "", "PASSWORD")
+		out, err := (vaultClipboardUser{
+			app: app,
+			writeClipboard: func(value string) error {
+				written <- value
+				return nil
+			},
+		}).UseVaultClipboard(context.Background(), "", "PASSWORD")
 		if err != nil {
 			done <- "err:" + err.Error()
 			return
@@ -64,5 +71,8 @@ func TestUseVaultClipboardConfirmCopiesWithoutLeaking(t *testing.T) {
 	}
 	if strings.Contains(out, vaultTestSecret) {
 		t.Fatalf("result leaked: %s", out)
+	}
+	if got := <-written; got != vaultTestSecret {
+		t.Fatalf("clipboard received %q", got)
 	}
 }

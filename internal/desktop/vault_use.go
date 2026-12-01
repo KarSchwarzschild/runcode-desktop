@@ -89,7 +89,10 @@ func (b *vaultUseBroker) answer(id string, accept bool) {
 	}
 }
 
-type vaultClipboardUser struct{ app *App }
+type vaultClipboardUser struct {
+	app            *App
+	writeClipboard func(string) error
+}
 
 func (v vaultClipboardUser) UseVaultClipboard(ctx context.Context, sessionID, name string) (string, error) {
 	a := v.app
@@ -118,7 +121,11 @@ func (v vaultClipboardUser) UseVaultClipboard(ctx context.Context, sessionID, na
 		return "", err
 	}
 	defer clearString(&plain)
-	if err := clipboard.WriteAll(plain); err != nil {
+	writeClipboard := v.writeClipboard
+	if writeClipboard == nil {
+		writeClipboard = clipboard.WriteAll
+	}
+	if err := writeClipboard(plain); err != nil {
 		return "", fmt.Errorf("写入剪贴板失败: %w", err)
 	}
 	return fmt.Sprintf("已将凭据 %s 复制到系统剪贴板。请提醒用户自行粘贴到目标处，用完后清空剪贴板。明文未返回给模型，也未注入终端环境。", name), nil

@@ -12,7 +12,7 @@ import (
 )
 
 // engineConfigForIsolation 模拟 configureSession 里会改 ToolEnv 的那一段
-//（applyRuntimeEnv），用于证明保险箱保存不会把条目灌进工具环境。
+// （applyRuntimeEnv），用于证明保险箱保存不会把条目灌进工具环境。
 func engineConfigForIsolation(t *testing.T, app *App) *engine.Config {
 	t.Helper()
 	cfg := &engine.Config{CWD: t.TempDir()}
@@ -373,7 +373,101 @@ func TestVaultEnvKeyBlacklist(t *testing.T) {
 	if err := validateVaultEnvKey("PATH"); err == nil {
 		t.Fatal("PATH should be rejected")
 	}
+	if err := validateVaultEnvKey("HOME"); err == nil {
+		t.Fatal("HOME should be rejected")
+	}
 	if err := validateVaultEnvKey("VAULT_OK"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVaultRejectsEnvKeyNamespaceCollision(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret")
+	}
+	app := New(&recordingSink{})
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name: "DB", URL: "db", Username: "alice", EnvKey: "DB", Value: vaultTestSecret,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name: "DB_USER", URL: "db-user", EnvKey: "DB_USER", Value: vaultTestSecret + "-other",
+	}); err == nil {
+		t.Fatal("DB_USER collides with DB's username variable")
+	}
+}
+
+func TestVaultMutationRevokesInjectedValues(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret")
+	}
+	app := New(&recordingSink{})
+	live := map[string]string{"KEEP": "1"}
+	app.mu.Lock()
+	app.sessions["s_revoke"] = &sessionEntry{
+		id: "s_revoke", toolEnvLive: live, vaultEnvKeys: map[string]struct{}{},
+	}
+	app.focused = "s_revoke"
+	app.mu.Unlock()
+
+	list, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name: "DB_REVOKE", URL: "http://db.test/", Username: "alice",
+		EnvKey: "DB_REVOKE", Value: vaultTestSecret,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.grantVaultEnv("s_revoke", "DB_REVOKE"); err != nil {
+		t.Fatal(err)
+	}
+	if live["DB_REVOKE"] == "" || live["DB_REVOKE_USER"] != "alice" {
+		t.Fatalf("expected injected values, got %#v", live)
+	}
+
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		ID: list.Entries[0].ID, Name: "DB_REVOKE", URL: "http://db.test/",
+		Username: "alice", EnvKey: "DB_REVOKE", Notes: "updated",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := live["DB_REVOKE"]; ok {
+		t.Fatalf("update must revoke secret key: %#v", live)
+	}
+	if _, ok := live["DB_REVOKE_USER"]; ok {
+		t.Fatalf("update must revoke username key: %#v", live)
+	}
+	if live["KEEP"] != "1" {
+		t.Fatalf("update removed unrelated env: %#v", live)
+	}
+
+	if err := app.grantVaultEnv("s_revoke", "DB_REVOKE"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.DeleteVaultEntry(protocol.DeleteVaultEntryRequest{ID: list.Entries[0].ID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := live["DB_REVOKE"]; ok {
+		t.Fatalf("delete must revoke secret key: %#v", live)
+	}
+	if _, ok := live["DB_REVOKE_USER"]; ok {
+		t.Fatalf("delete must revoke username key: %#v", live)
+	}
+}
+
+func TestNormalizeVaultURLRejectsEmbeddedCredentials(t *testing.T) {
+	for _, raw := range []string{
+		"https://alice:secret@example.com/",
+		"https://example.com/?token=secret",
+		"https://example.com/?api_key=secret",
+	} {
+		if _, err := normalizeVaultURL(raw); err == nil {
+			t.Fatalf("want rejection for %q", raw)
+		}
+	}
+	if got, err := normalizeVaultURL("https://example.com/login"); err != nil || got != "https://example.com/login" {
+		t.Fatalf("safe URL changed: got=%q err=%v", got, err)
 	}
 }

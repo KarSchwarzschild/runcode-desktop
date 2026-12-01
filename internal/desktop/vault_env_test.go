@@ -132,3 +132,83 @@ func TestOfferVaultSaveAutoInjectUsesExactSavedEntry(t *testing.T) {
 		t.Fatalf("injected unrelated ACCOUNT_A: %#v", live)
 	}
 }
+
+func TestUseVaultEnvRequestIncludesUsernameEnvKey(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret")
+	}
+	app := New(&recordingSink{})
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name: "DB_LOGIN", URL: "http://db.test/", Username: "alice",
+		EnvKey: "DB_PASS", Value: vaultTestSecret,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app.mu.Lock()
+	app.sessions["s_env_request"] = &sessionEntry{
+		id: "s_env_request", toolEnvLive: map[string]string{}, vaultEnvKeys: map[string]struct{}{},
+	}
+	app.focused = "s_env_request"
+	app.mu.Unlock()
+
+	reqC := make(chan protocol.VaultEnvRequest, 1)
+	app.vaultEnv = newVaultEnvBroker(func(name string, payload any) {
+		if name == protocol.EventVaultEnvRequest {
+			reqC <- payload.(protocol.VaultEnvRequest)
+		}
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := vaultEnvUser{app: app}.UseVaultEnv(context.Background(), "s_env_request", "DB_LOGIN")
+		done <- err
+	}()
+
+	var req protocol.VaultEnvRequest
+	select {
+	case req = <-reqC:
+	case err := <-done:
+		t.Fatalf("env use returned before confirmation: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("no env request emitted")
+	}
+	if req.EnvKey != "DB_PASS" || req.UsernameEnvKey != "DB_PASS_USER" {
+		t.Fatalf("unexpected env request: %+v", req)
+	}
+	if err := app.AnswerVaultEnv(req.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestVaultGrantDoesNotOverwriteUnrelatedToolEnv(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret")
+	}
+	app := New(&recordingSink{})
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name: "DB_LOGIN", URL: "http://db.test/", Username: "alice",
+		EnvKey: "DB_PASS", Value: vaultTestSecret,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	live := map[string]string{"DB_PASS_USER": "production-user"}
+	app.mu.Lock()
+	app.sessions["s_occupied"] = &sessionEntry{id: "s_occupied", toolEnvLive: live}
+	app.focused = "s_occupied"
+	app.mu.Unlock()
+
+	err := app.grantVaultEnv("s_occupied", "DB_LOGIN")
+	if err == nil || !strings.Contains(err.Error(), "已被本会话占用") {
+		t.Fatalf("want occupied-env rejection, got %v", err)
+	}
+	if live["DB_PASS_USER"] != "production-user" {
+		t.Fatalf("unrelated env was overwritten: %#v", live)
+	}
+	if _, ok := live["DB_PASS"]; ok {
+		t.Fatalf("partially injected secret value: %#v", live)
+	}
+}

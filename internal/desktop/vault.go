@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/url"
+	neturl "net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -33,6 +33,10 @@ var vaultNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 // env keys that must never be overwritten by vault inject.
 var vaultEnvKeyBlacklist = map[string]struct{}{
 	"PATH": {}, "PATHEXT": {}, "SYSTEMROOT": {}, "WINDIR": {},
+	"HOME": {}, "USERPROFILE": {}, "APPDATA": {}, "LOCALAPPDATA": {},
+	"TEMP": {}, "TMP": {}, "COMSPEC": {}, "SYSTEMDRIVE": {}, "PROGRAMDATA": {},
+	"SHELL": {}, "USER": {}, "USERNAME": {}, "LOGNAME": {}, "PWD": {}, "OLDPWD": {},
+	"TERM": {}, "LANG": {}, "LC_ALL": {},
 	"LD_LIBRARY_PATH": {}, "LD_PRELOAD": {}, "DYLD_LIBRARY_PATH": {}, "DYLD_INSERT_LIBRARIES": {},
 	"PYTHONPATH": {}, "PYTHONHOME": {},
 	"SSL_CERT_FILE": {}, "SSL_CERT_DIR": {}, "REQUESTS_CA_BUNDLE": {}, "CURL_CA_BUNDLE": {},
@@ -92,6 +96,37 @@ func effectiveVaultEnvKey(v protocol.VaultEntryView) string {
 		return k
 	}
 	return deriveVaultEnvKey(v.Name)
+}
+
+func vaultEnvKeysForView(v protocol.VaultEntryView) ([]string, error) {
+	envKey := effectiveVaultEnvKey(v)
+	if err := validateVaultEnvKey(envKey); err != nil {
+		return nil, err
+	}
+	keys := []string{envKey}
+	if strings.TrimSpace(v.Username) != "" {
+		usernameKey := envKey + "_USER"
+		if err := validateVaultEnvKey(usernameKey); err != nil {
+			return nil, fmt.Errorf("用户名环境变量名无效: %w", err)
+		}
+		keys = append(keys, usernameKey)
+	}
+	return keys, nil
+}
+
+func vaultEnvKeysForEntry(e vaultEntry) ([]string, error) {
+	return vaultEnvKeysForView(vaultEntryView(e))
+}
+
+func vaultEnvKeyConflict(keys, other []string) string {
+	for _, key := range keys {
+		for _, otherKey := range other {
+			if strings.EqualFold(key, otherKey) {
+				return key
+			}
+		}
+	}
+	return ""
 }
 
 func deriveVaultEnvKey(name string) string {
@@ -172,7 +207,34 @@ func normalizeVaultURL(url string) (string, error) {
 	if utf8.RuneCountInString(url) > vaultURLMaxLen {
 		return "", fmt.Errorf("地址最多 %d 个字符", vaultURLMaxLen)
 	}
+	candidate := url
+	if !strings.Contains(candidate, "://") {
+		candidate = "http://" + candidate
+	}
+	if parsed, err := neturl.Parse(candidate); err == nil && parsed.Hostname() != "" {
+		if parsed.User != nil {
+			return "", errors.New("地址中不能包含用户名或密码，请分别填写 username 与 secret")
+		}
+		for key := range parsed.Query() {
+			if sensitiveVaultURLKey(key) {
+				return "", fmt.Errorf("地址参数 %s 可能包含凭据，请把密钥放入密码字段", key)
+			}
+		}
+	}
 	return url, nil
+}
+
+func sensitiveVaultURLKey(key string) bool {
+	key = strings.ToLower(key)
+	for _, part := range []string{
+		"password", "passwd", "token", "authorization", "secret",
+		"api_key", "apikey", "credential", "cookie", "private_key",
+	} {
+		if strings.Contains(key, part) {
+			return true
+		}
+	}
+	return false
 }
 
 func normalizeVaultNotes(notes string) (string, error) {
@@ -280,7 +342,7 @@ func normalizeVaultEndpoint(raw string) (vaultEndpoint, bool) {
 	if !hasScheme {
 		candidate = "http://" + raw
 	}
-	u, err := url.Parse(candidate)
+	u, err := neturl.Parse(candidate)
 	if err != nil || u.Hostname() == "" {
 		return vaultEndpoint{}, false
 	}
@@ -458,23 +520,20 @@ func (a *App) saveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.Vault
 		} else {
 			entry.ID = "vault_" + randomID()
 		}
-		resolvedKey := entry.EnvKey
-		if resolvedKey == "" {
-			resolvedKey = deriveVaultEnvKey(name)
-		}
-		if err := validateVaultEnvKey(resolvedKey); err != nil {
+		keys, err := vaultEnvKeysForEntry(entry)
+		if err != nil {
 			return err
 		}
 		for i, other := range cfg.VaultEntries {
 			if idx >= 0 && i == idx {
 				continue
 			}
-			otherKey := strings.TrimSpace(other.EnvKey)
-			if otherKey == "" {
-				otherKey = deriveVaultEnvKey(other.Name)
+			otherKeys, err := vaultEnvKeysForEntry(other)
+			if err != nil {
+				continue
 			}
-			if strings.EqualFold(otherKey, resolvedKey) {
-				return fmt.Errorf("环境变量名 %s 已被凭据 %s 占用", resolvedKey, other.Name)
+			if conflict := vaultEnvKeyConflict(keys, otherKeys); conflict != "" {
+				return fmt.Errorf("环境变量名 %s 已被凭据 %s 占用", conflict, other.Name)
 			}
 		}
 
@@ -505,6 +564,9 @@ func (a *App) saveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.Vault
 	if err != nil {
 		return protocol.VaultList{}, protocol.VaultEntryView{}, false, wireError(err)
 	}
+	if updated {
+		a.clearAllVaultInjects()
+	}
 	return list, saved, updated, nil
 }
 
@@ -527,6 +589,7 @@ func (a *App) DeleteVaultEntry(req protocol.DeleteVaultEntryRequest) (protocol.V
 	if err != nil {
 		return protocol.VaultList{}, wireError(err)
 	}
+	a.clearAllVaultInjects()
 	return list, nil
 }
 
@@ -540,5 +603,6 @@ func (a *App) DeleteAllVaultEntries() (protocol.VaultList, error) {
 	}); err != nil {
 		return protocol.VaultList{}, wireError(fmt.Errorf("清空保险箱失败: %w", err))
 	}
+	a.clearAllVaultInjects()
 	return list, nil
 }

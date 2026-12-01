@@ -1205,6 +1205,7 @@ export interface VaultEnvRequest {
   url?: string;
   username?: string;
   envKey: string;
+  usernameEnvKey?: string;
 }
 
 // Mirrors protocol.VaultList. VaultList 是 ListVaultEntries 的返回值。
