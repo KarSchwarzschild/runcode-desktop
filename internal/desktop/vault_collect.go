@@ -50,7 +50,7 @@ func newVaultCollectBroker(emit func(string, any)) *vaultCollectBroker {
 	}
 }
 
-func (b *vaultCollectBroker) ask(ctx context.Context, sessionID string, draft vaulttool.CollectDraft) (vaultCollectAnswer, error) {
+func (b *vaultCollectBroker) ask(ctx context.Context, sessionID string, draft vaulttool.CollectDraft, autoInject bool) (vaultCollectAnswer, error) {
 	id := randomID()
 	ch := make(chan vaultCollectAnswer, 1)
 	b.mu.Lock()
@@ -65,7 +65,7 @@ func (b *vaultCollectBroker) ask(ctx context.Context, sessionID string, draft va
 	b.emit(protocol.EventVaultCollectRequest, protocol.VaultCollectRequest{
 		ID: id, SessionID: sessionID,
 		URL: draft.URL, Username: draft.Username, Notes: draft.Notes,
-		EnvKey: draft.EnvKey, Reason: draft.Reason,
+		EnvKey: draft.EnvKey, Reason: draft.Reason, AutoInject: autoInject,
 	})
 	timer := time.NewTimer(b.timeout)
 	defer timer.Stop()
@@ -123,7 +123,8 @@ func (v vaultCollector) CollectVaultSecret(ctx context.Context, sessionID string
 	if sessionID == "" {
 		sessionID = a.liveSessionIDOrEmpty()
 	}
-	ans, err := a.vaultCollect.ask(ctx, sessionID, draft)
+	autoInject := vaultAutoLoginEnabled(loadRawConfig())
+	ans, err := a.vaultCollect.ask(ctx, sessionID, draft, autoInject)
 	if err != nil {
 		return "", err
 	}
@@ -155,14 +156,14 @@ func (v vaultCollector) CollectVaultSecret(ctx context.Context, sessionID string
 	}
 	name, id, env := saved.Name, saved.ID, effectiveVaultEnvKey(saved)
 	injectNote := ""
-	if vaultAutoLoginEnabled(loadRawConfig()) {
+	if autoInject {
 		if gerr := a.grantVaultEnv(sessionID, name); gerr != nil {
 			injectNote = "；自动注入失败: " + gerr.Error()
 		} else {
 			injectNote = fmt.Sprintf("；已注入本会话 Bash 环境变量 $%s", env)
 		}
 	} else {
-		injectNote = "；未自动注入（可调用 use_vault_env 或开启自动登录）"
+		injectNote = "；未自动注入（可调用 use_vault_env 或开启保存后自动注入）"
 	}
 	return fmt.Sprintf("已存入本机保险箱：name=%s id=%s url=%s envKey=%s。请改用【本机凭据：%s】引用，勿再复述明文%s。",
 		name, id, url, env, name, injectNote), nil

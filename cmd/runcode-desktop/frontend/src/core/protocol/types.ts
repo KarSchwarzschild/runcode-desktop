@@ -961,7 +961,7 @@ export interface SetPlatformImageCapabilityRequest {
   supportsImages?: boolean;
 }
 
-// Mirrors protocol.SetVaultAutoLoginRequest. SetVaultAutoLoginRequest 写入「自动登录」：保存后是否自动注入本会话 Bash env。
+// Mirrors protocol.SetVaultAutoLoginRequest. SetVaultAutoLoginRequest 写入「保存后自动注入本会话」：保存后是否自动注入本会话 Bash env。
 export interface SetVaultAutoLoginRequest {
   autoLogin: boolean;
 }
@@ -1178,6 +1178,7 @@ export interface VaultCollectRequest {
   notes?: string;
   envKey?: string;
   reason?: string;
+  autoInject: boolean;
 }
 
 // Mirrors protocol.VaultEntryView. VaultEntryView 是保险箱条目的公开投影。 密文只属于本机配置；列表只返回元数据。从未把 value / valueProtected 放进本结构。 无 URL 时 Url 填 Name（展示用），Name 仍供脱敏标记与工具引用。
@@ -1227,6 +1228,7 @@ export interface VaultOfferRequest {
   username?: string;
   notes?: string;
   label?: string;
+  autoInject: boolean;
   secret: string;
 }
 

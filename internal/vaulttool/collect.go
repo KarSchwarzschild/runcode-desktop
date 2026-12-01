@@ -52,7 +52,7 @@ func (CollectTool) Description() string {
 
 Use when a Bash/script needs to log into a server but no password was pasted. Do NOT put the password in tool arguments — the app dialog collects it. Prefer offer_vault_save when the user already pasted the secret in chat.
 
-After success, refer to 【本机凭据：NAME】. Saving may inject into this session's Bash env if the user enabled auto-login or later calls use_vault_env.`
+After success, refer to 【本机凭据：NAME】. Saving may inject into this session's Bash env if the user enabled auto-inject or later calls use_vault_env.`
 }
 
 func (CollectTool) InputSchema() tool.Schema {

@@ -24,7 +24,7 @@ type VaultList struct {
 type VaultSettingsView struct {
 	// OfferSave（文案：提示保存密码和密钥）为真时允许 offer_vault_save 弹窗；
 	// 不再控制 Composer 发送前启发式（该路径已删除）。
-	OfferSave     bool          `json:"offerSave"`
+	OfferSave bool `json:"offerSave"`
 	// AutoLogin：保存成功后自动把该条注入本会话 Bash 环境变量。
 	AutoLogin     bool          `json:"autoLogin"`
 	SecretStorage SecretStorage `json:"secretStorage"`
@@ -58,7 +58,7 @@ type SetVaultOfferSaveRequest struct {
 	OfferSave bool `json:"offerSave"`
 }
 
-// SetVaultAutoLoginRequest 写入「自动登录」：保存后是否自动注入本会话 Bash env。
+// SetVaultAutoLoginRequest 写入「保存后自动注入本会话」：保存后是否自动注入本会话 Bash env。
 type SetVaultAutoLoginRequest struct {
 	AutoLogin bool `json:"autoLogin"`
 }

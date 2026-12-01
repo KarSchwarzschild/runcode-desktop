@@ -1,6 +1,6 @@
 // 密码保险箱：本机加密凭据，服务 Bash 访问服务器。
 // 收密：offer_vault_save / collect_vault_secret；用密：use_vault_env（主）/ 剪贴板（辅）。
-// 「自动登录」：保存成功后自动注入本会话 Bash 环境变量。
+// 「保存后自动注入」：保存成功后自动注入本会话 Bash 环境变量。
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BTN, BTN_DANGER, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'
@@ -157,7 +157,7 @@ export function VaultSection() {
   return (
     <Section title="密码保险箱">
       <p className="text-[12px] text-muted -mt-1.5">
-        凭据仅加密保存在本机，供 Bash 脚本访问服务器。保存本身不等于已注入；开启「自动登录」或确认
+        凭据仅加密保存在本机，供 Bash 脚本访问服务器。保存本身不等于已注入；开启「保存后自动注入本会话」或确认
         <code className="font-mono text-[11px]"> use_vault_env </code>
         后，本会话 Bash 可读取对应环境变量，模型看不到明文。
       </p>
@@ -246,9 +246,9 @@ export function VaultSection() {
           </label>
           <label className="flex items-center justify-between gap-3 cursor-pointer">
             <span className="min-w-0">
-              <span className="text-[13px]">自动登录</span>
+              <span className="text-[13px]">保存后自动注入本会话</span>
               <span className="block text-[12px] text-muted mt-0.5">
-                开启后，确认保存凭据时自动注入本会话 Bash 环境变量；新开会话不会继承。
+                开启后，确认保存凭据时自动把密码或密钥注入当前会话 Bash 环境变量。这只代表变量可读取，不代表已经登录成功；新开会话不会继承。
               </span>
             </span>
             <Toggle

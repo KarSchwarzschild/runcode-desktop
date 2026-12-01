@@ -3,7 +3,7 @@
 //
 // 一次调用保存一条登录凭据（url + username + password），不要把用户名和密码拆成两次。
 // 不是 Composer 发送前启发式门闩；不是引擎 AskUser（答复会进历史）。
-// 工具结果只含元数据，不含明文。注入走 use_vault_env / 自动登录，不在本工具内完成。
+// 工具结果只含元数据，不含明文。注入走 use_vault_env / 保存后自动注入，不在本工具内完成。
 package vaulttool
 
 import (
@@ -69,7 +69,7 @@ Rules:
 - username is the login name when known (plain metadata, not secret).
 - name is optional internal id; if omitted the host derives one from url.
 - After success, refer to 【本机凭据：NAME】 and do not repeat plaintext.
-- Saving alone does not inject unless the user enabled auto-login; otherwise call use_vault_env.`
+- Saving alone does not inject unless the user enabled auto-inject; otherwise call use_vault_env.`
 }
 
 func (Tool) InputSchema() tool.Schema {

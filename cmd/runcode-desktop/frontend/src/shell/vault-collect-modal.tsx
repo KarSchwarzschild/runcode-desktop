@@ -74,7 +74,10 @@ export function VaultCollectModal({
           <span className="w-[8px] h-[8px] rounded-[3px] bg-amber" />输入密码并存入保险箱
         </h3>
         <p className="m-0 text-[12px] text-muted leading-snug">
-          {req.reason || '脚本需要访问服务器，但对话里没有密码。'}确认后明文只保存在本机保险箱。
+          {req.reason || '脚本需要访问服务器，但对话里没有密码。'}
+          {req.autoInject
+            ? '确认后会把明文安全保存到本机保险箱，并会注入本会话 Bash 环境。'
+            : '确认后明文只写入本机保险箱，不注入本会话环境。'}
         </p>
         {remaining > 0 && (
           <p className="m-0 text-[12px] text-muted">还有 {remaining} 个待确认</p>

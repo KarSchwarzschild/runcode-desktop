@@ -18,6 +18,8 @@ type VaultCollectRequest struct {
 	Notes     string `json:"notes,omitempty"`
 	EnvKey    string `json:"envKey,omitempty"`
 	Reason    string `json:"reason,omitempty"`
+	// AutoInject 表示确认保存后，本次操作会自动注入当前会话 Bash 环境。
+	AutoInject bool `json:"autoInject"`
 }
 
 // VaultCollectDone 撤回一次请求。

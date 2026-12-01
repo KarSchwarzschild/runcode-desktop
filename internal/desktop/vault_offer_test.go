@@ -110,6 +110,66 @@ func TestOfferVaultSaveAllowsSameSecretForDifferentLogin(t *testing.T) {
 	}
 }
 
+func TestOfferVaultSaveCapturesAutoInjectDecision(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret")
+	}
+	const secret = vaultTestSecret + "-auto-inject"
+	app := New(&recordingSink{})
+	if _, err := app.SetVaultAutoLogin(protocol.SetVaultAutoLoginRequest{AutoLogin: true}); err != nil {
+		t.Fatal(err)
+	}
+	live := map[string]string{}
+	app.mu.Lock()
+	app.sessions["s_auto_inject"] = &sessionEntry{
+		id: "s_auto_inject", toolEnvLive: live,
+		lastUserTextRaw: "password " + secret,
+	}
+	app.focused = "s_auto_inject"
+	app.mu.Unlock()
+
+	reqC := make(chan protocol.VaultOfferRequest, 1)
+	app.vaultOffer = newVaultOfferBroker(func(name string, payload any) {
+		if name == protocol.EventVaultOfferRequest {
+			reqC <- payload.(protocol.VaultOfferRequest)
+		}
+	})
+	done := make(chan error, 1)
+	go func() {
+		_, err := vaultOfferer{app: app}.OfferVaultSave(context.Background(), "s_auto_inject", vaulttool.Offer{
+			Name: "AUTO_INJECT", URL: "http://auto.test/", Secret: secret,
+		})
+		done <- err
+	}()
+
+	var req protocol.VaultOfferRequest
+	select {
+	case req = <-reqC:
+	case err := <-done:
+		t.Fatalf("offer returned before confirmation: %v", err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("no offer request emitted")
+	}
+	if !req.AutoInject {
+		t.Fatalf("request did not carry auto-inject: %+v", req)
+	}
+	if _, err := app.SetVaultAutoLogin(protocol.SetVaultAutoLoginRequest{AutoLogin: false}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.AnswerVaultOffer(protocol.AnswerVaultOfferRequest{
+		ID: req.ID, Name: "AUTO_INJECT", URL: "http://auto.test/",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if live["VAULT_AUTO_INJECT"] != secret {
+		t.Fatalf("captured auto-inject decision was not honored: %#v", live)
+	}
+}
+
 func TestOfferVaultSaveUsesLastUserTextRaw(t *testing.T) {
 	isolateConfigDir(t)
 	app := New(&recordingSink{})

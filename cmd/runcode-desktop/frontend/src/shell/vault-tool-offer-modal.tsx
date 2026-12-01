@@ -72,7 +72,9 @@ export function VaultToolOfferModal({
           <span className="w-[8px] h-[8px] rounded-[3px] bg-amber" />存入本机保险箱？
         </h3>
         <p className="m-0 text-[12px] text-muted leading-snug">
-          确认后<strong className="text-ink">不会</strong>注入终端或授权代登录；后续发送会尽量用标记替换同一明文。
+          {req.autoInject
+            ? '确认后会注入本会话 Bash 环境，关闭会话后清除；后续发送会尽量用标记替换同一明文。'
+            : '确认后只写入本机保险箱，不注入终端或授权代登录；后续发送会尽量用标记替换同一明文。'}
         </p>
         {remaining > 0 && (
           <p className="m-0 text-[12px] text-muted">还有 {remaining} 个待确认</p>

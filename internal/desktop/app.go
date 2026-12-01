@@ -676,16 +676,16 @@ func (a *App) SetQuitter(q Quitter) { a.quit = q }
 // 让"某些会话里 OA 工具一调就被拒"这种问题多一个可能来源。
 var hostToolClasses = func() map[string]permissions.ToolClass {
 	m := map[string]permissions.ToolClass{
-		plantool.Name:       permissions.ClassReadOnly,
-		previewtool.Name:    permissions.ClassReadOnly,
-		officetool.Name:     permissions.ClassReadOnly,
-		runtimetool.Name:         permissions.ClassMutating,
+		plantool.Name:          permissions.ClassReadOnly,
+		previewtool.Name:       permissions.ClassReadOnly,
+		officetool.Name:        permissions.ClassReadOnly,
+		runtimetool.Name:       permissions.ClassMutating,
 		vaulttool.Name:         permissions.ClassMutating,
 		vaulttool.CollectName:  permissions.ClassMutating,
 		vaulttool.UseClipboard: permissions.ClassMutating,
 		vaulttool.UseEnv:       permissions.ClassMutating,
-		browsertool.Name:         permissions.ClassMutating,
-		imageinput.ToolName:      permissions.ClassReadOnly,
+		browsertool.Name:       permissions.ClassMutating,
+		imageinput.ToolName:    permissions.ClassReadOnly,
 	}
 	for name, class := range oaToolClasses {
 		m[name] = class
@@ -797,7 +797,7 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 		ApprovalAvailable: true,
 		InteractiveAuthorizer: permissions.InteractiveAuthorizer{
 			// sudo 命令只给"允许一次"，批准后给本会话上膛（见 privilege.go）。
-			Approver: vaultOfferApprover{inner: privilegeApprover{inner: sctx.Approver, session: sctx.ID, gate: a.privGate}},
+			Approver: vaultToolApprover{inner: privilegeApprover{inner: sctx.Approver, session: sctx.ID, gate: a.privGate}},
 			Store:    store,
 			// Model harm gate: auto-allow actions the model judges safe; only
 			// prompt for ones it flags as potentially harmful (or when the check

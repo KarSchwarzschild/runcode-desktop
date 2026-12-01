@@ -19,7 +19,7 @@ import (
 // 密文只属于本机配置；列表只返回元数据。未提供新值表示保留旧密文，不表示清空。
 // 系统无法保护新值或配置写入失败时，保留旧条目并报错；不得降级为明文保存。
 //
-// 保存 ≠ 自动注入。注入须 Grant（自动登录或 use_vault_env），且只改本会话 ToolEnv。
+// 保存 ≠ 自动注入。注入须 Grant（保存后自动注入或 use_vault_env），且只改本会话 ToolEnv。
 
 const (
 	vaultNameMaxLen  = 64
@@ -406,7 +406,7 @@ func (a *App) ListVaultEntries() protocol.VaultList {
 	return projectVaultList(loadRawConfig().VaultEntries)
 }
 
-// GetVaultSettings 返回提示保存 / 自动登录与本机凭据存储状态。
+// GetVaultSettings 返回提示保存 / 保存后自动注入与本机凭据存储状态。
 func (a *App) GetVaultSettings() protocol.VaultSettingsView {
 	cfg := loadRawConfig()
 	return protocol.VaultSettingsView{
@@ -428,7 +428,7 @@ func (a *App) SetVaultOfferSave(req protocol.SetVaultOfferSaveRequest) (protocol
 	return a.GetVaultSettings(), nil
 }
 
-// SetVaultAutoLogin 写入「自动登录」：保存后是否自动注入本会话 Bash env。
+// SetVaultAutoLogin 写入「保存后自动注入本会话」：保存后是否自动注入本会话 Bash env。
 func (a *App) SetVaultAutoLogin(req protocol.SetVaultAutoLoginRequest) (protocol.VaultSettingsView, error) {
 	v := req.AutoLogin
 	if err := updateRawConfig(func(cfg *desktopConfig) error {

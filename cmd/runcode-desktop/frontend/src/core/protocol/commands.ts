@@ -257,7 +257,7 @@ export function getQuestion(ref: QuestionReference): Promise<QuestionDraft> {
   return call<QuestionDraft>('GetQuestion', ref);
 }
 
-// GetVaultSettings 返回提示保存 / 自动登录与本机凭据存储状态。
+// GetVaultSettings 返回提示保存 / 保存后自动注入与本机凭据存储状态。
 // kind: query
 export function getVaultSettings(): Promise<VaultSettingsView> {
   return call<VaultSettingsView>('GetVaultSettings');
@@ -833,7 +833,7 @@ export function setToolEnabled(name: string, scope: string, enabled: boolean): P
   return call<void>('SetToolEnabled', name, scope, enabled);
 }
 
-// SetVaultAutoLogin 写入「自动登录」：保存后是否自动注入本会话 Bash env。
+// SetVaultAutoLogin 写入「保存后自动注入本会话」：保存后是否自动注入本会话 Bash env。
 // kind: idempotent-set
 export function setVaultAutoLogin(req: SetVaultAutoLoginRequest): Promise<VaultSettingsView> {
   return call<VaultSettingsView>('SetVaultAutoLogin', req);

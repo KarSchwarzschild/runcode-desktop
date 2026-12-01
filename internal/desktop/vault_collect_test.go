@@ -32,10 +32,10 @@ func TestCollectVaultSecretAutoInjectUsesExactSavedEntry(t *testing.T) {
 	app.focused = "s_collect_exact"
 	app.mu.Unlock()
 
-	reqC := make(chan string, 1)
+	reqC := make(chan protocol.VaultCollectRequest, 1)
 	app.vaultCollect = newVaultCollectBroker(func(name string, payload any) {
 		if name == protocol.EventVaultCollectRequest {
-			reqC <- payload.(protocol.VaultCollectRequest).ID
+			reqC <- payload.(protocol.VaultCollectRequest)
 		}
 	})
 	type result struct {
@@ -50,16 +50,19 @@ func TestCollectVaultSecretAutoInjectUsesExactSavedEntry(t *testing.T) {
 		done <- result{out: out, err: err}
 	}()
 
-	var reqID string
+	var req protocol.VaultCollectRequest
 	select {
-	case reqID = <-reqC:
+	case req = <-reqC:
 	case got := <-done:
 		t.Fatalf("collect returned before confirmation: out=%q err=%v", got.out, got.err)
 	case <-time.After(2 * time.Second):
 		t.Fatal("no collect request emitted")
 	}
+	if !req.AutoInject {
+		t.Fatalf("request did not carry auto-inject: %+v", req)
+	}
 	if err := app.AnswerVaultCollect(protocol.AnswerVaultCollectRequest{
-		ID: reqID, URL: "http://collect.test:9090/", Username: "alice",
+		ID: req.ID, URL: "http://collect.test:9090/", Username: "alice",
 		EnvKey: "COLLECT_B", Password: collectedSecret,
 	}); err != nil {
 		t.Fatal(err)

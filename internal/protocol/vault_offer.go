@@ -25,6 +25,8 @@ type VaultOfferRequest struct {
 	Notes string `json:"notes,omitempty"`
 	// Label 兼容旧字段；前端优先 Notes。
 	Label string `json:"label,omitempty"`
+	// AutoInject 表示用户确认保存后，本次操作会自动注入当前会话 Bash 环境。
+	AutoInject bool `json:"autoInject"`
 	// Secret 密码明文，仅供确认 UI 掩码/按住窥视；不得写入列表或工具结果。
 	Secret string `json:"secret"`
 }

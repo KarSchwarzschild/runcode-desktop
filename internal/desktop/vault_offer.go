@@ -54,7 +54,7 @@ func newVaultOfferBroker(emit func(string, any)) *vaultOfferBroker {
 	}
 }
 
-func (b *vaultOfferBroker) ask(ctx context.Context, sessionID string, offer vaulttool.Offer) (vaultOfferAnswer, error) {
+func (b *vaultOfferBroker) ask(ctx context.Context, sessionID string, offer vaulttool.Offer, autoInject bool) (vaultOfferAnswer, error) {
 	id := randomID()
 	ch := make(chan vaultOfferAnswer, 1)
 	b.mu.Lock()
@@ -68,14 +68,15 @@ func (b *vaultOfferBroker) ask(ctx context.Context, sessionID string, offer vaul
 	}()
 	notes := offer.Notes
 	b.emit(protocol.EventVaultOfferRequest, protocol.VaultOfferRequest{
-		ID:        id,
-		SessionID: sessionID,
-		Name:      offer.Name,
-		URL:       offer.URL,
-		Username:  offer.Username,
-		Notes:     notes,
-		Label:     notes,
-		Secret:    offer.Secret,
+		ID:         id,
+		SessionID:  sessionID,
+		Name:       offer.Name,
+		URL:        offer.URL,
+		Username:   offer.Username,
+		Notes:      notes,
+		Label:      notes,
+		AutoInject: autoInject,
+		Secret:     offer.Secret,
 	})
 
 	timer := time.NewTimer(b.timeout)
@@ -149,7 +150,8 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 	if !a.userTextContainsSecret(sessionID, offer.Secret) {
 		return "", errVaultOfferNotInUser
 	}
-	ans, err := a.vaultOffer.ask(ctx, sessionID, offer)
+	autoInject := vaultAutoLoginEnabled(loadRawConfig())
+	ans, err := a.vaultOffer.ask(ctx, sessionID, offer, autoInject)
 	if err != nil {
 		return "", err
 	}
@@ -190,8 +192,8 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 	}
 	id, name := saved.ID, saved.Name
 	env := effectiveVaultEnvKey(saved)
-	injectNote := "；未自动注入（可调用 use_vault_env 或开启自动登录）"
-	if vaultAutoLoginEnabled(loadRawConfig()) {
+	injectNote := "；未自动注入（可调用 use_vault_env 或开启保存后自动注入）"
+	if autoInject {
 		if gerr := a.grantVaultEnv(sessionID, name); gerr != nil {
 			injectNote = "；自动注入失败: " + gerr.Error()
 		} else {
