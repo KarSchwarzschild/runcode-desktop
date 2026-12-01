@@ -139,10 +139,36 @@ async function main() {
   const nodes = r.result.nodes || [];
   const nick = nodes.find((n) => /昵称|nickname|name/i.test(n.name) || n.role === "textbox");
   const submit = nodes.find((n) => n.role === "button" && /提交/.test(n.name));
+  const file = nodes.find((n) => n.role === "button" && /上传文件/.test(n.name));
+  const morphFile = nodes.find((n) => n.role === "textbox" && /会变成文件/.test(n.name));
+  const morphPassword = nodes.find((n) => n.role === "textbox" && /会变成密码/.test(n.name));
   assert(nick, `no nickname field in ${JSON.stringify(nodes)}`);
   assert(submit, `no submit button in ${JSON.stringify(nodes)}`);
+  assert(file, `no file input in ${JSON.stringify(nodes)}`);
+  assert(morphFile, `no mutating file input in ${JSON.stringify(nodes)}`);
+  assert(morphPassword, `no mutating password input in ${JSON.stringify(nodes)}`);
   const snap1 = r.result.snapshotId;
-  console.log("snapshot ok", snap1, "refs", nick.ref, submit.ref);
+  console.log("snapshot ok", snap1, "refs", nick.ref, submit.ref, file.ref);
+
+  r = await sc.call("click", { snapshotId: snap1, ref: file.ref });
+  assert(
+    !r.ok && r.error?.code === "UNSUPPORTED_CONTROL",
+    `want file click UNSUPPORTED_CONTROL, got ${JSON.stringify(r)}`,
+  );
+  console.log("file click refused");
+
+  await new Promise((resolve) => setTimeout(resolve, 1400));
+  r = await sc.call("click", { snapshotId: snap1, ref: morphFile.ref });
+  assert(
+    !r.ok && r.error?.code === "UNSUPPORTED_CONTROL",
+    `want mutated file click UNSUPPORTED_CONTROL, got ${JSON.stringify(r)}`,
+  );
+  r = await sc.call("type", { snapshotId: snap1, ref: morphPassword.ref, text: "secret" });
+  assert(
+    !r.ok && r.error?.code === "UNSUPPORTED_CONTROL",
+    `want mutated password type UNSUPPORTED_CONTROL, got ${JSON.stringify(r)}`,
+  );
+  console.log("post-snapshot protected control mutations refused");
 
   r = await sc.call("type", {
     snapshotId: snap1,

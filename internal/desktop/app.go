@@ -822,7 +822,7 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 	// Browser navigation is a user-visible external action, not a read-only preview.
 	opts.ExtraTools = append(opts.ExtraTools, browsertool.New(openBrowserContext))
 	appendSystemPrompt(cfg, localBrowserPrompt)
-	// Optional pilot browser_* tools (env RUNCODE_BROWSER_AUTO + ORIGIN). Off by
+	// Optional browser_* tools (env RUNCODE_BROWSER_AUTO). Off by
 	// default so TestConfigureSessionWiresOptions keeps the historical roster.
 	a.registerBrowserAutoTools(sctx.ID, sctx.Generation, cfg, opts)
 	// The desktop's Skill tool discloses exactly what the engine's does and

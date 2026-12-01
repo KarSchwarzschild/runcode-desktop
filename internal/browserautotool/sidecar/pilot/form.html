@@ -5,6 +5,9 @@
 <body>
   <h1>试点表单</h1>
   <label>昵称 <input id="name" name="nickname" /></label>
+  <label>上传文件 <input id="file" type="file" aria-label="上传文件" /></label>
+  <label>会变成文件 <input id="morph-file" type="text" aria-label="会变成文件" /></label>
+  <label>会变成密码 <input id="morph-password" type="text" aria-label="会变成密码" /></label>
   <button id="go" type="button">提交</button>
   <p id="out" hidden>已提交：</p>
   <script>
@@ -14,6 +17,10 @@
       out.hidden = false;
       out.textContent = '已提交：' + v;
     };
+    setTimeout(() => {
+      document.getElementById('morph-file').type = 'file';
+      document.getElementById('morph-password').type = 'password';
+    }, 1200);
   </script>
 </body>
 </html>

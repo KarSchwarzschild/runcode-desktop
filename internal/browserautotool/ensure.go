@@ -93,8 +93,18 @@ func sidecarReady(dir string) bool {
 	if st, err := os.Stat(filepath.Join(dir, "server.mjs")); err != nil || st.IsDir() {
 		return false
 	}
-	// package entry is enough; nested files vary by npm layout.
-	if st, err := os.Stat(filepath.Join(dir, "node_modules", "playwright")); err != nil || !st.IsDir() {
+	module := filepath.Join(dir, "node_modules", "playwright")
+	if st, err := os.Stat(filepath.Join(module, "package.json")); err != nil || st.IsDir() {
+		return false
+	}
+	entry := filepath.Join(module, "index.mjs")
+	if st, err := os.Stat(entry); err != nil || st.IsDir() {
+		entry = filepath.Join(module, "index.js")
+		if st, err := os.Stat(entry); err != nil || st.IsDir() {
+			return false
+		}
+	}
+	if st, err := os.Stat(filepath.Join(dir, "node_modules", "playwright-core", "package.json")); err != nil || st.IsDir() {
 		return false
 	}
 	return true

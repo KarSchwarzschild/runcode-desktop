@@ -262,6 +262,36 @@ function requireFreshRef(id, snapshotIdArg, ref) {
   return refMap.get(ref);
 }
 
+async function liveControlMeta(locator) {
+  return locator.evaluate((el) => {
+    const tag = el.tagName.toLowerCase();
+    const type = (el.getAttribute("type") || "").toLowerCase();
+    let role = (el.getAttribute("role") || "").toLowerCase();
+    if (!role) {
+      if (tag === "input") {
+        if (type === "password") role = "textbox";
+        else if (type === "file") role = "button";
+        else if (type === "checkbox") role = "checkbox";
+        else if (type === "radio") role = "radio";
+        else if (type === "submit" || type === "button") role = "button";
+        else if (type === "search") role = "searchbox";
+        else role = "textbox";
+      } else if (tag === "textarea") {
+        role = "textbox";
+      } else if (tag === "button") {
+        role = "button";
+      } else if (tag === "a") {
+        role = "link";
+      } else if (tag === "select") {
+        role = "combobox";
+      } else {
+        role = tag;
+      }
+    }
+    return { tag, type, role };
+  });
+}
+
 async function handleNavigate(id, args) {
   const check = assertURLAllowed(String(args?.url || ""));
   if (!check.ok) {
@@ -362,6 +392,11 @@ async function handleClick(id, args) {
       fail(id, "NOT_UNIQUE", `ref=${ref} 对应 ${count} 个节点，拒绝猜测`);
       return;
     }
+    const live = await liveControlMeta(safe);
+    if (live.type === "file") {
+      fail(id, "UNSUPPORTED_CONTROL", "拒绝操作文件选择控件；请用户手动处理，本轮停止自动操作");
+      return;
+    }
     await safe.click({ timeout: 15_000 });
     invalidateSnapshot("click");
     reply(id, { ok: true, result: { clicked: ref } });
@@ -378,21 +413,6 @@ async function handleClick(id, args) {
 async function handleType(id, args) {
   const meta = requireFreshRef(id, args?.snapshotId, args?.ref);
   if (!meta) return;
-  if (meta.kind === "password" || meta.type === "password") {
-    fail(id, "UNSUPPORTED_CONTROL", "拒绝填写密码框；请用户手动处理，本轮停止自动操作");
-    return;
-  }
-  if (meta.kind === "file" || meta.type === "file") {
-    fail(id, "UNSUPPORTED_CONTROL", "拒绝操作文件选择控件；请用户手动处理，本轮停止自动操作");
-    return;
-  }
-  if (meta.role !== "textbox" && meta.role !== "searchbox" && meta.kind !== "searchbox") {
-    // Allow plain inputs classified as textbox; reject buttons etc.
-    if (meta.role !== "textbox") {
-      fail(id, "UNSUPPORTED_CONTROL", `type 仅支持普通文本框，当前 role=${meta.role}`);
-      return;
-    }
-  }
   const ref = String(args.ref);
   const text = args?.text == null ? "" : String(args.text);
   const clear = args?.clear !== false;
@@ -405,6 +425,19 @@ async function handleType(id, args) {
     }
     if (count > 1) {
       fail(id, "NOT_UNIQUE", `ref=${ref} 对应 ${count} 个节点`);
+      return;
+    }
+    const live = await liveControlMeta(safe);
+    if (live.type === "password") {
+      fail(id, "UNSUPPORTED_CONTROL", "拒绝填写密码框；请用户手动处理，本轮停止自动操作");
+      return;
+    }
+    if (live.type === "file") {
+      fail(id, "UNSUPPORTED_CONTROL", "拒绝操作文件选择控件；请用户手动处理，本轮停止自动操作");
+      return;
+    }
+    if (live.role !== "textbox" && live.role !== "searchbox") {
+      fail(id, "UNSUPPORTED_CONTROL", `type 仅支持普通文本框，当前 role=${live.role}`);
       return;
     }
     if (clear) {

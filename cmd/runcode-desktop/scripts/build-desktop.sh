@@ -59,7 +59,7 @@
 #
 # --test 注入 internal/desktop.testBuild 标记(见 internal/desktop/testbuild.go):
 # 设置页出现"上下文审核"开关,可落盘并查看每次发给模型的完整上下文;浏览器自动化
-# 默认开启(绑定 http://127.0.0.1:8765,可用 RUNCODE_BROWSER_AUTO=0 关掉)。正式分发包
+# 默认开启(任意合法 HTTP(S),可用 RUNCODE_BROWSER_AUTO=0 关掉)。正式分发包
 # 一律不带 --test。
 #
 # 构建结束会把 internal/browserautotool/sidecar(含 node_modules)拷到 bin/sidecar
@@ -117,7 +117,9 @@ bundle_browser_sidecar() {
     echo "⚠️  sidecar 缺少 server.mjs，跳过捆绑" >&2
     return 0
   fi
-  if [ ! -d "$src/node_modules/playwright" ]; then
+  if [ ! -f "$src/node_modules/playwright/package.json" ] ||
+     { [ ! -f "$src/node_modules/playwright/index.mjs" ] && [ ! -f "$src/node_modules/playwright/index.js" ]; } ||
+     [ ! -f "$src/node_modules/playwright-core/package.json" ]; then
     echo "▶ sidecar 依赖未安装，执行 npm ci"
     (cd "$src" && npm ci)
   fi
@@ -133,8 +135,6 @@ bundle_browser_sidecar() {
     mkdir -p "$dest"
     cp -a "$src/server.mjs" "$src/package.json" "$dest/"
     [ -f "$src/package-lock.json" ] && cp -a "$src/package-lock.json" "$dest/"
-    [ -f "$src/accept.mjs" ] && cp -a "$src/accept.mjs" "$dest/"
-    [ -f "$src/README.md" ] && cp -a "$src/README.md" "$dest/"
     cp -a "$src/node_modules" "$dest/"
   done
 }

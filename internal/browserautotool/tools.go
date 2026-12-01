@@ -154,7 +154,7 @@ func (clickTool) InputPresentation() tool.InputPresentation {
 	return tool.InputPresentation{PrimaryField: "ref"}
 }
 func (clickTool) Description() string {
-	return `Click an element by ref from the latest browser_snapshot (snapshotId+ref required). Do not guess same-name buttons after the page changes.`
+	return `Click an element by ref from the latest browser_snapshot (snapshotId+ref required). File controls are refused so automation cannot open an OS file picker. Do not guess same-name buttons after the page changes.`
 }
 func (clickTool) InputSchema() tool.Schema {
 	return tool.Schema{Type: tool.SchemaTypeObject, Properties: map[string]tool.Schema{

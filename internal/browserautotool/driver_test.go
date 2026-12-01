@@ -2,6 +2,7 @@ package browserautotool
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"os"
@@ -108,6 +109,133 @@ func TestDriverPilotLoop(t *testing.T) {
 	}
 	if ce, ok := err.(*Error); !ok || ce.Code != CodeOriginDenied {
 		t.Fatalf("err=%v", err)
+	}
+}
+
+func TestDriverCloseLetsSidecarShutdown(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not in PATH")
+	}
+	dir := t.TempDir()
+	writePlaywrightModule(t, dir)
+	server := `import { createInterface } from "node:readline";
+import { writeFileSync } from "node:fs";
+
+process.stdout.write(JSON.stringify({ type: "ready", protocolVersion: 1 }) + "\n");
+const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on("line", (line) => {
+  const msg = JSON.parse(line);
+  if (msg.op === "navigate") {
+    process.stdout.write(JSON.stringify({ id: msg.id, ok: true, result: { url: msg.args.url, title: "fake" } }) + "\n");
+    return;
+  }
+  if (msg.op === "shutdown") {
+    writeFileSync(process.env.RUNCODE_TEST_SHUTDOWN_MARKER, "shutdown");
+    process.stdout.write(JSON.stringify({ id: msg.id, ok: true, result: { closed: true } }) + "\n");
+    setTimeout(() => process.exit(0), 10);
+  }
+});
+`
+	if err := os.WriteFile(filepath.Join(dir, "server.mjs"), []byte(server), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(t.TempDir(), "shutdown.marker")
+	t.Setenv("RUNCODE_TEST_SHUTDOWN_MARKER", marker)
+
+	d := NewDriver(dir, "node", t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := d.Navigate(ctx, "http://example.com/"); err != nil {
+		t.Fatalf("Navigate: %v", err)
+	}
+	if err := d.Close(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("sidecar did not receive shutdown: %v", err)
+	}
+	if err := d.Close(ctx); err != nil {
+		t.Fatalf("second Close: %v", err)
+	}
+}
+
+func TestDriverStartupFailureReapsOldReader(t *testing.T) {
+	if _, err := exec.LookPath("node"); err != nil {
+		t.Skip("node not in PATH")
+	}
+	dir := t.TempDir()
+	writePlaywrightModule(t, dir)
+	server := `import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { readFileSync, writeFileSync } from "node:fs";
+
+const launchFile = process.env.RUNCODE_TEST_LAUNCH_FILE;
+let launch = 0;
+try { launch = Number(readFileSync(launchFile, "utf8")); } catch {}
+writeFileSync(launchFile, String(launch + 1));
+
+if (launch === 0) {
+  // This child inherits the sidecar stdout pipe. Killing only the parent leaves
+  // the old reader blocked until the child exits.
+  spawn(process.execPath, ["-e", "setTimeout(() => process.exit(0), 1500)"], {
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  setInterval(() => {}, 1000);
+} else {
+  process.stdout.write(JSON.stringify({ type: "ready", protocolVersion: 1 }) + "\n");
+  const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
+  rl.on("line", (line) => {
+    const msg = JSON.parse(line);
+    if (msg.op === "navigate") {
+      process.stdout.write(JSON.stringify({ id: msg.id, ok: true, result: { url: msg.args.url, title: "ok" } }) + "\n");
+    } else if (msg.op === "shutdown") {
+      process.stdout.write(JSON.stringify({ id: msg.id, ok: true, result: { closed: true } }) + "\n");
+      setTimeout(() => process.exit(0), 10);
+    }
+  });
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "server.mjs"), []byte(server), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	launchFile := filepath.Join(t.TempDir(), "launches")
+	t.Setenv("RUNCODE_TEST_LAUNCH_FILE", launchFile)
+
+	prevTimeout := sidecarReadyTimeout
+	sidecarReadyTimeout = time.Second
+	t.Cleanup(func() { sidecarReadyTimeout = prevTimeout })
+
+	d := NewDriver(dir, "node", t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := d.Navigate(ctx, "http://example.com/first"); err == nil {
+		t.Fatal("first startup should time out")
+	}
+
+	// Without process-tree cleanup, the inherited pipe stays open long enough
+	// for the second sidecar to start and then receive the old reader's error.
+	time.Sleep(1700 * time.Millisecond)
+	if _, err := d.Navigate(ctx, "http://example.com/second"); err != nil {
+		t.Fatalf("second startup after timeout: %v", err)
+	}
+	if _, err := d.Navigate(ctx, "http://example.com/third"); err != nil {
+		t.Fatalf("old reader contaminated replacement: %v", err)
+	}
+	if err := d.Close(ctx); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+}
+
+func TestDriverEnsureStartedRejectsClosing(t *testing.T) {
+	d := NewDriver(t.TempDir(), "node", t.TempDir())
+	d.mu.Lock()
+	d.closing = true
+	d.mu.Unlock()
+
+	err := d.ensureStarted(context.Background())
+	var ce *Error
+	if !errors.As(err, &ce) || ce.Code != CodeInternal {
+		t.Fatalf("ensureStarted while closing = %v, want INTERNAL", err)
 	}
 }
 

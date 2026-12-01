@@ -6,10 +6,9 @@ import (
 )
 
 // Browser automation is a desktop pilot. Release builds stay env-gated; test
-// builds (--test / testBuild ldflag) default on with a loopback origin so a
-// packaged EXE can run without exporting RUNCODE_BROWSER_*. Env still wins:
-// RUNCODE_BROWSER_AUTO=0 forces off even on test builds; a set origin overrides
-// the test default. Not a settings-page feature yet.
+// builds (--test / testBuild ldflag) default on for arbitrary valid HTTP(S) so
+// a packaged EXE can run without exporting RUNCODE_BROWSER_*. Env still wins:
+// RUNCODE_BROWSER_AUTO=0 forces off even on test builds.
 const (
 	envBrowserAuto = "RUNCODE_BROWSER_AUTO"
 )

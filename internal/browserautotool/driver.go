@@ -15,10 +15,14 @@ import (
 	"sync/atomic"
 	"time"
 	"unicode/utf8"
+
+	"gitlab.ouc-online.com.cn/aibase/agentloop/executil"
 )
 
 // SidecarDirEnv overrides where server.mjs lives (frozen default: internal/browserautotool/sidecar).
 const SidecarDirEnv = "RUNCODE_PW_SIDECAR_DIR"
+
+var sidecarReadyTimeout = 30 * time.Second
 
 // Driver is a Session backed by the Node Playwright sidecar (JSONL).
 // Start is lazy on first Navigate/Snapshot.
@@ -27,15 +31,18 @@ type Driver struct {
 	nodeBin    string
 	userData   string
 
-	mu      sync.Mutex
-	cmd     *exec.Cmd
-	stdin   io.WriteCloser
-	stdout  *bufio.Scanner
-	seq     atomic.Uint64
-	pending map[string]chan driverReply
-	readErr error
-	started bool
-	closed  bool
+	mu       sync.Mutex
+	cmd      *exec.Cmd
+	stdin    io.WriteCloser
+	stdout   *bufio.Scanner
+	seq      atomic.Uint64
+	pending  map[string]chan driverReply
+	readErr  error
+	started  bool
+	closing  bool
+	closed   bool
+	runID    uint64
+	readDone chan struct{}
 }
 
 type driverReply struct {
@@ -60,34 +67,40 @@ func NewDriver(sidecarDir, nodeBin, userData string) *Driver {
 // Close implements Session (idempotent).
 func (d *Driver) Close(ctx context.Context) error {
 	d.mu.Lock()
-	if d.closed {
+	if d.closed || d.closing {
 		d.mu.Unlock()
 		return nil
 	}
-	d.closed = true
 	cmd := d.cmd
 	stdin := d.stdin
 	started := d.started
+	readDone := d.readDone
+	d.closing = true
 	d.mu.Unlock()
 
-	if !started {
-		return nil
+	if started {
+		// Let the sidecar close its Playwright context before falling back to kill.
+		shutdownCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		_, _ = d.call(shutdownCtx, "shutdown", map[string]any{})
+		cancel()
 	}
-	// Best-effort shutdown op, then kill.
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_, _ = d.call(shutdownCtx, "shutdown", map[string]any{})
 	if stdin != nil {
 		_ = stdin.Close()
 	}
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
-		_, _ = cmd.Process.Wait()
+	if cmd != nil {
+		if !waitForReader(readDone, 5*time.Second) {
+			_ = killBrowserProcessTree(cmd)
+			_ = waitForReader(readDone, 2*time.Second)
+		}
 	}
 	d.mu.Lock()
 	d.cmd = nil
 	d.stdin = nil
+	d.stdout = nil
+	d.readDone = nil
 	d.started = false
+	d.closing = false
+	d.closed = true
 	d.mu.Unlock()
 	return nil
 }
@@ -184,7 +197,7 @@ func (d *Driver) call(ctx context.Context, op string, args map[string]any) (json
 	id := fmt.Sprintf("g%d", d.seq.Add(1))
 	ch := make(chan driverReply, 1)
 	d.mu.Lock()
-	if d.closed || d.stdin == nil {
+	if d.closed || (d.closing && op != "shutdown") || d.stdin == nil {
 		d.mu.Unlock()
 		return nil, coded(CodeInternal, "浏览器驱动已关闭")
 	}
@@ -224,35 +237,18 @@ func (d *Driver) call(ctx context.Context, op string, args map[string]any) (json
 func (d *Driver) ensureStarted(ctx context.Context) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.closed {
+	if d.closed || (d.closing && !d.started) {
 		return coded(CodeInternal, "浏览器驱动已关闭")
 	}
 	if d.started {
 		return d.readErr
 	}
-	dir := d.sidecarDir
-	if dir == "" {
-		var err error
-		dir, err = EnsureSidecar(ctx)
-		if err != nil {
-			return err
-		}
-		d.sidecarDir = dir
+	dir, err := d.ensureSidecarDir(ctx)
+	if err != nil {
+		return err
 	}
+	d.sidecarDir = dir
 	script := filepath.Join(dir, "server.mjs")
-	if _, err := os.Stat(script); err != nil {
-		// Retry auto-provision once if a stale absolute path was injected.
-		prov, err2 := EnsureSidecar(ctx)
-		if err2 != nil {
-			return coded(CodeDependency, "找不到 sidecar 脚本："+script+"；自动配置失败："+err2.Error())
-		}
-		dir = prov
-		d.sidecarDir = dir
-		script = filepath.Join(dir, "server.mjs")
-		if _, err = os.Stat(script); err != nil {
-			return coded(CodeDependency, "找不到 sidecar 脚本："+script)
-		}
-	}
 	node, err := ResolveNodeBin(d.nodeBin)
 	if err != nil {
 		return coded(CodeDependency, "找不到 node（请先安装 Node ≥20 或在设置页安装 Node 运行时）："+err.Error())
@@ -270,6 +266,8 @@ func (d *Driver) ensureStarted(ctx context.Context) error {
 		"RUNCODE_PW_USER_DATA="+userData,
 		"RUNCODE_PW_HEADLESS="+envOrHeadless(),
 	)
+	prepareBrowserProcess(cmd)
+	executil.HideConsoleWindow(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return coded(CodeInternal, err.Error())
@@ -282,33 +280,78 @@ func (d *Driver) ensureStarted(ctx context.Context) error {
 	if err := cmd.Start(); err != nil {
 		return coded(CodeDependency, "启动 sidecar 失败："+err.Error())
 	}
-	d.cmd = cmd
-	d.stdin = stdin
-	d.stdout = bufio.NewScanner(stdout)
+	d.runID++
+	runID := d.runID
+	readDone := make(chan struct{})
+	scanner := bufio.NewScanner(stdout)
 	// Large snapshot lines.
 	buf := make([]byte, 0, 64*1024)
-	d.stdout.Buffer(buf, 4*1024*1024)
+	scanner.Buffer(buf, 4*1024*1024)
+	d.cmd = cmd
+	d.stdin = stdin
+	d.stdout = scanner
+	d.readDone = readDone
 	d.started = true
+	d.readErr = nil
 
 	readyCh := make(chan error, 1)
-	go d.readLoop(readyCh)
+	go d.readLoop(readyCh, readDone, runID, cmd, scanner)
 
 	select {
 	case <-ctx.Done():
-		_ = cmd.Process.Kill()
+		d.stopFailedStart(cmd, stdin, readDone)
 		return coded(CodeCancelled, ctx.Err().Error())
 	case err := <-readyCh:
 		if err != nil {
-			_ = cmd.Process.Kill()
-			d.started = false
+			d.stopFailedStart(cmd, stdin, readDone)
 			return err
 		}
 		return nil
-	case <-time.After(30 * time.Second):
-		_ = cmd.Process.Kill()
-		d.started = false
+	case <-time.After(sidecarReadyTimeout):
+		d.stopFailedStart(cmd, stdin, readDone)
 		return coded(CodeTimeout, "等待 sidecar ready 超时")
 	}
+}
+
+func (d *Driver) stopFailedStart(cmd *exec.Cmd, stdin io.WriteCloser, readDone <-chan struct{}) {
+	if stdin != nil {
+		_ = stdin.Close()
+	}
+	_ = killBrowserProcessTree(cmd)
+	_ = waitForReader(readDone, 5*time.Second)
+	d.cmd = nil
+	d.stdin = nil
+	d.stdout = nil
+	d.readDone = nil
+	d.started = false
+}
+
+func waitForReader(done <-chan struct{}, timeout time.Duration) bool {
+	if done == nil {
+		return true
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-done:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func (d *Driver) ensureSidecarDir(ctx context.Context) (string, error) {
+	if d.sidecarDir != "" && sidecarReady(d.sidecarDir) {
+		return d.sidecarDir, nil
+	}
+	dir, err := EnsureSidecar(ctx)
+	if err != nil {
+		return "", err
+	}
+	if !sidecarReady(dir) {
+		return "", coded(CodeDependency, "sidecar 自动配置后仍不完整："+dir)
+	}
+	return dir, nil
 }
 
 func envOrHeadless() string {
@@ -319,7 +362,7 @@ func envOrHeadless() string {
 	return "0"
 }
 
-func (d *Driver) readLoop(readyCh chan<- error) {
+func (d *Driver) readLoop(readyCh chan<- error, done chan<- struct{}, runID uint64, cmd *exec.Cmd, scanner *bufio.Scanner) {
 	readySent := false
 	sendReady := func(err error) {
 		if !readySent {
@@ -327,8 +370,8 @@ func (d *Driver) readLoop(readyCh chan<- error) {
 			readyCh <- err
 		}
 	}
-	for d.stdout.Scan() {
-		line := d.stdout.Bytes()
+	for scanner.Scan() {
+		line := scanner.Bytes()
 		var probe map[string]json.RawMessage
 		if err := json.Unmarshal(line, &probe); err != nil {
 			continue
@@ -359,18 +402,27 @@ func (d *Driver) readLoop(readyCh chan<- error) {
 			ch <- env.driverReply
 		}
 	}
-	err := d.stdout.Err()
+	err := scanner.Err()
 	if err == nil {
 		err = io.EOF
 	}
+	_ = cmd.Wait()
+	close(done)
+	sendReady(coded(CodeInternal, "sidecar stdout 结束："+err.Error()))
 	d.mu.Lock()
-	d.readErr = coded(CodeInternal, "sidecar stdout 结束："+err.Error())
-	for id, ch := range d.pending {
-		close(ch)
-		delete(d.pending, id)
+	if d.runID == runID {
+		d.readErr = coded(CodeInternal, "sidecar stdout 结束："+err.Error())
+		d.started = false
+		d.cmd = nil
+		d.stdin = nil
+		d.stdout = nil
+		d.readDone = nil
+		for id, ch := range d.pending {
+			close(ch)
+			delete(d.pending, id)
+		}
 	}
 	d.mu.Unlock()
-	sendReady(d.readErr)
 }
 
 // ResolveSidecarDir finds an already-present sidecar directory (no network).
