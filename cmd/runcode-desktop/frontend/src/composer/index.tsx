@@ -278,36 +278,17 @@ export function Composer({
   //
   // display 让气泡显示用户自己那句话，而不是拼上附件路径的完整正文。一个字没打、
   // 只粘了文件时传 undefined，气泡退回显示正文——否则那条气泡会是空的。
-  //
-  // 密钥检测在 sendText 拼附件之前、只扫用户原文；命中则弹窗，不调用 onSend。
-  // 草稿清空由 questionRetry.send 在 accepted 后完成，这里不要提前清。
-  async function dispatchSend(rawInput: string, atts: Attachment[]): Promise<boolean> {
-    const text = rawInput.trim()
-    if (!text && atts.length === 0 && originalImages.length === 0) return false
-    const images = atts.filter((a) => a.image).map((a) => a.path)
-    const body = sendText(rawInput, atts)
-    sendingRef.current = true
-    setSending(true)
-    try {
-      return await onSend(body, images, text || undefined)
-    } catch (e) {
-      onNotify?.(errText(e))
-      throw e
-    } finally {
-      sendingRef.current = false
-      setSending(false)
-    }
-  }
-
   async function handleSend() {
     if (locked || sendingRef.current) return
     const text = input.trim()
     if (!text && attachments.length === 0 && originalImages.length === 0) return
-    try {
-      await dispatchSend(input, attachments)
-    } catch {
-      /* toast already shown */
-    }
+    const images = attachments.filter((a) => a.image).map((a) => a.path)
+    const body = sendText(input, attachments)
+    sendingRef.current = true
+    setSending(true)
+    try { await onSend(body, images, text || undefined) }
+    catch (e) { onNotify?.(errText(e)) }
+    finally { sendingRef.current = false; setSending(false) }
   }
 
   const hoverMention = (i: number) => setMention((m) => (m ? { ...m, sel: i } : m))
