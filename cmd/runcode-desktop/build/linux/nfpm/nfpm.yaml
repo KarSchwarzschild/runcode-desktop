@@ -42,6 +42,12 @@ release: "1"
 contents:
   - src: "./bin/xrun"
     dst: "/opt/apps/xrun/xrun"
+  # Playwright browser_* sidecar (Node + playwright). Must sit next to the
+  # binary so ResolveSidecarDir finds <exeDir>/sidecar after apt install.
+  # build-desktop.sh runs bundle_browser_sidecar before nfpm so bin/sidecar exists.
+  - src: "./bin/sidecar"
+    dst: "/opt/apps/xrun/sidecar"
+    type: tree
   - src: "./build/linux/icons/16x16/apps/xrun.png"
     dst: "/usr/share/icons/hicolor/16x16/apps/xrun.png"
   - src: "./build/linux/icons/24x24/apps/xrun.png"

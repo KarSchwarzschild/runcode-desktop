@@ -117,6 +117,13 @@ RequestExecutionLevel "${REQUEST_EXECUTION_LEVEL}"
             File "/oname=${PRODUCT_EXECUTABLE}" "${ARG_WAILS_ARM64_BINARY}"
         ${EndIf}
     !endif
+
+    ; Playwright browser_* sidecar next to the EXE (ResolveSidecarDir → <exeDir>/sidecar).
+    ; build-desktop.sh must run bundle_browser_sidecar before makensis so this tree exists.
+    ; Path is relative to this .nsi file (cwd = build/windows/nsis).
+    SetOutPath "$INSTDIR\sidecar"
+    File /r "..\..\..\bin\sidecar\*.*"
+    SetOutPath "$INSTDIR"
 !macroend
 
 !macro wails.writeUninstaller

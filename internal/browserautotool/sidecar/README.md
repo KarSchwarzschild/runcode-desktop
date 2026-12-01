@@ -1,6 +1,8 @@
 # runcode browser sidecar
 
-**冻结路径：** `internal/browserautotool/sidecar/`（P2 选定；Go 宿主后续按此路径 exec）。
+**冻结源码路径：** `internal/browserautotool/sidecar/`（P2 选定）。
+
+**运行时路径：** 安装后与主程序同级的 `sidecar/`（Windows `INSTDIR\sidecar`、Linux `/opt/apps/<name>/sidecar`、macOS `Contents/MacOS/sidecar`）。由 `scripts/build-desktop.sh` 的 `bundle_browser_sidecar` 拷到 `bin/sidecar`，再由 NSIS / nfpm 写入安装包；Go 的 `ResolveSidecarDir` 优先认这些位置。
 
 ## 一次性准备（人工 / CI，不是会话内自动）
 

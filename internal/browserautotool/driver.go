@@ -248,6 +248,9 @@ func (d *Driver) ensureStarted(ctx context.Context) error {
 	if _, err := os.Stat(script); err != nil {
 		return coded(CodeDependency, "找不到 sidecar 脚本："+script)
 	}
+	if !sidecarHasPlaywright(dir) {
+		return coded(CodeDependency, "sidecar 缺少 playwright 依赖（node_modules）。请重新用 scripts/build-desktop.sh 打包，或在该目录执行 npm ci："+dir)
+	}
 	node := d.nodeBin
 	if node == "" {
 		node = "node"
@@ -383,14 +386,16 @@ func (d *Driver) readLoop(readyCh chan<- error) {
 }
 
 // ResolveSidecarDir finds the frozen sidecar directory.
-// Packaged builds prefer <exeDir>/sidecar (copied by build-desktop.sh); env still overrides.
+// Packaged installs put it at <exeDir>/sidecar (Windows INSTDIR, Linux
+// /opt/apps/<name>/, macOS Contents/MacOS/) via build-desktop.sh + NSIS/nfpm.
+// Env still overrides. Prefers a tree that already has node_modules/playwright.
 func ResolveSidecarDir() (string, error) {
 	if v := os.Getenv(SidecarDirEnv); v != "" {
 		return filepath.Clean(v), nil
 	}
 	var candidates []string
-	// Packaged EXE/app: sidecar is bundled next to the binary (Windows/Linux bin/,
-	// macOS Contents/MacOS/). Check these before cwd walks so artifact launches work.
+	// Packaged EXE/app: sidecar is bundled next to the binary (Windows/Linux install
+	// dir, macOS Contents/MacOS/). Check these before cwd walks so artifact launches work.
 	if exe, err := os.Executable(); err == nil {
 		dir := filepath.Dir(exe)
 		candidates = append(candidates,
@@ -415,14 +420,30 @@ func ResolveSidecarDir() (string, error) {
 		candidates = append(candidates, filepath.Join(filepath.Dir(thisFile), "sidecar"))
 	}
 	var tried []string
+	var scriptOnly string
 	for _, c := range candidates {
 		script := filepath.Join(c, "server.mjs")
 		tried = append(tried, script)
-		if st, err := os.Stat(script); err == nil && !st.IsDir() {
+		st, err := os.Stat(script)
+		if err != nil || st.IsDir() {
+			continue
+		}
+		if sidecarHasPlaywright(c) {
 			return c, nil
 		}
+		if scriptOnly == "" {
+			scriptOnly = c
+		}
 	}
-	return "", errors.New("无法定位 sidecar（设置 RUNCODE_PW_SIDECAR_DIR）。已尝试：" + stringsJoin(tried, "; "))
+	if scriptOnly != "" {
+		return "", errors.New("已找到 sidecar 脚本但缺少 node_modules/playwright：" + scriptOnly + "（打包请用 scripts/build-desktop.sh；开发请在该目录 npm ci）")
+	}
+	return "", errors.New("无法定位 sidecar（安装包应含 <应用目录>/sidecar；也可设 RUNCODE_PW_SIDECAR_DIR）。已尝试：" + stringsJoin(tried, "; "))
+}
+
+func sidecarHasPlaywright(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, "node_modules", "playwright"))
+	return err == nil
 }
 
 func stringsJoin(a []string, sep string) string {

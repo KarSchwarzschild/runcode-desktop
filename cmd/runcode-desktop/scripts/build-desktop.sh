@@ -62,9 +62,10 @@
 # 默认开启(绑定 http://127.0.0.1:8765,可用 RUNCODE_BROWSER_AUTO=0 关掉)。正式分发包
 # 一律不带 --test。
 #
-# 构建结束会把 internal/browserautotool/sidecar(含 node_modules)拷到 bin/sidecar
-# (macOS 再拷一份进 .app/Contents/MacOS/sidecar),打包 EXE 旁即可解析,无需
-# RUNCODE_PW_SIDECAR_DIR。源目录缺 playwright 依赖时脚本会先 npm ci。
+# 浏览器 sidecar 必须进安装目录:ResolveSidecarDir 只认 <exeDir>/sidecar。
+# Windows NSIS 与 Linux deb 都从 bin/sidecar 嵌入,所以**打包前**就要 bundle
+# (含 node_modules);构建后再 bundle 一次,覆盖 macOS .app/Contents/MacOS/sidecar
+# 与仅出 EXE 的松散产物。源目录缺 playwright 时脚本会先 npm ci。
 #
 # 环境变量(可选,仅 macOS 分发需要):
 #   APPLE_SIGN_ID           代码签名身份,如 "Developer ID Application: Foo (TEAMID)";设了才签名
@@ -520,6 +521,9 @@ if [ "$KYLIN10" = 1 ]; then
     -ldflags "-w -s $LDFLAGS_EXTRA" -o "bin/$APP_NAME"
   echo "▶ 已编译 bin/$APP_NAME"
 
+  # deb 的 contents 含 bin/sidecar → /opt/apps/<name>/sidecar；必须先于 nfpm。
+  bundle_browser_sidecar
+
   if [ "$DO_INSTALLER" = 1 ]; then
     # .desktop 手写而不是让 wails3 生成——那个生成器也在 CLI 里。字段与
     # build/linux/desktop 那份模板一致，Name 用中文显示名。
@@ -549,7 +553,6 @@ DESKTOP
     echo "▶ 已出 deb"
   fi
 
-  bundle_browser_sidecar
   restore
   echo "✅ 完成:bin/$APP_NAME"
   for f in bin/*.deb; do
@@ -562,6 +565,10 @@ fi
 if [ "$TARGET" = linux ]; then
   go run ./tools/icongen -src build/appicon.png -out build/linux/icons -name "$APP_NAME"
 fi
+
+# Windows NSIS / Linux deb 从 bin/sidecar 嵌入安装目录；必须先于 package 任务。
+# macOS 此时还没有 .app，这一步只填 bin/sidecar；包好 .app 后再 bundle 一次。
+bundle_browser_sidecar
 
 wails3 task "$TASK" \
   APP_NAME="$APP_NAME" \

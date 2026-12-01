@@ -99,6 +99,46 @@ func TestDriverPilotLoop(t *testing.T) {
 	}
 }
 
+func TestResolveSidecarDirRequiresPlaywright(t *testing.T) {
+	t.Setenv(SidecarDirEnv, "")
+	root := t.TempDir()
+	scriptOnly := filepath.Join(root, "script-only")
+	ready := filepath.Join(root, "ready")
+	for _, dir := range []string{scriptOnly, ready} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "server.mjs"), []byte("// test"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(ready, "node_modules", "playwright"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Setenv(SidecarDirEnv, scriptOnly)
+	if _, err := ResolveSidecarDir(); err != nil {
+		// Env override still returns the path; readiness is checked at Start.
+		t.Fatalf("env override should return path: %v", err)
+	}
+	got, err := func() (string, error) {
+		t.Setenv(SidecarDirEnv, ready)
+		return ResolveSidecarDir()
+	}()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != ready {
+		t.Fatalf("got %q want %q", got, ready)
+	}
+	if !sidecarHasPlaywright(ready) {
+		t.Fatal("ready tree should report playwright")
+	}
+	if sidecarHasPlaywright(scriptOnly) {
+		t.Fatal("script-only tree should not report playwright")
+	}
+}
+
 func servePilot(t *testing.T, addr, root string) net.Listener {
 	t.Helper()
 	ln, err := net.Listen("tcp", addr)
