@@ -1,10 +1,11 @@
 // 密码保险箱详情：URL + 用户名 + 密码 + 备注；无站点图标；标签列固定宽，输入框左缘对齐。
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BTN, BTN_DANGER, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'
 import { InlineError } from '@/ui/feedback'
 import { Icon } from '@/ui/icons'
 import { errText, peekVaultSecret, type VaultEntryView } from '@/core/bridge'
+import { createHoldRevealController } from './vault-peek'
 
 export type VaultEntryDraft = {
   id: string
@@ -67,12 +68,24 @@ export function VaultEntryModal({
   const [peek, setPeek] = useState('')
   const [peekErr, setPeekErr] = useState('')
   const [showPlain, setShowPlain] = useState(false)
+  const hold = useRef(createHoldRevealController()).current
 
   useEffect(() => {
+    hold.end()
     setPeek('')
     setPeekErr('')
     setShowPlain(false)
-  }, [draft.id, editing])
+  }, [draft.id, editing, hold])
+
+  useEffect(() => {
+    const hide = () => {
+      hold.end()
+      setShowPlain(false)
+      setPeek('')
+    }
+    window.addEventListener('blur', hide)
+    return () => window.removeEventListener('blur', hide)
+  }, [hold])
 
   const canSave =
     draft.url.trim().length > 0 &&
@@ -88,6 +101,7 @@ export function VaultEntryModal({
         : ''
 
   const startPeek = async () => {
+    const token = hold.begin()
     if (!draft.id || writable) {
       setShowPlain(true)
       return
@@ -95,14 +109,19 @@ export function VaultEntryModal({
     setPeekErr('')
     try {
       const r = await peekVaultSecret({ id: draft.id })
-      setPeek(r?.value ?? '')
-      setShowPlain(true)
+      if (hold.canApply(token)) {
+        setPeek(r?.value ?? '')
+        setShowPlain(true)
+      }
     } catch (e) {
-      setPeekErr(errText(e))
+      if (hold.canApply(token)) {
+        setPeekErr(errText(e))
+      }
     }
   }
 
   const endPeek = () => {
+    hold.end()
     setShowPlain(false)
     setPeek('')
   }
@@ -156,14 +175,13 @@ export function VaultEntryModal({
               type="button"
               className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink p-1"
               title="按住查看"
-              onMouseDown={() => void startPeek()}
-              onMouseUp={endPeek}
-              onMouseLeave={endPeek}
-              onTouchStart={(e) => {
+              onPointerDown={(e) => {
                 e.preventDefault()
                 void startPeek()
               }}
-              onTouchEnd={endPeek}
+              onPointerUp={endPeek}
+              onPointerCancel={endPeek}
+              onPointerLeave={endPeek}
             >
               <Icon name="eye" size={14} />
             </button>

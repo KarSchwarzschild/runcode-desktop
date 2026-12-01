@@ -1,10 +1,11 @@
 // 缺密收密：用户可编辑密码，布局对齐设置详情（图二）。
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BTN, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'
 import { Icon } from '@/ui/icons'
 import { isComposingKey } from '@/ui/keys'
 import type { VaultCollectRequest } from '@/core/bridge'
+import { createHoldRevealController } from './vault-peek'
 
 const FIELD = `${FIELD_CLS} w-full box-border`
 const LABEL_W = 'w-[84px] flex-none text-[12px] text-muted leading-none pt-2.5'
@@ -42,8 +43,10 @@ export function VaultCollectModal({
   const [password, setPassword] = useState('')
   const [peeking, setPeeking] = useState(false)
   const [busy, setBusy] = useState(false)
+  const hold = useRef(createHoldRevealController()).current
 
   useEffect(() => {
+    hold.end()
     setUrl(req.url || '')
     setUsername(req.username || '')
     setNotes(req.notes || '')
@@ -51,7 +54,26 @@ export function VaultCollectModal({
     setPassword('')
     setPeeking(false)
     setBusy(false)
-  }, [req.id, req.url, req.username, req.notes, req.envKey])
+  }, [req.id, req.url, req.username, req.notes, req.envKey, hold])
+
+  useEffect(() => {
+    const hide = () => {
+      hold.end()
+      setPeeking(false)
+    }
+    window.addEventListener('blur', hide)
+    return () => window.removeEventListener('blur', hide)
+  }, [hold])
+
+  const startPeek = () => {
+    hold.begin()
+    setPeeking(true)
+  }
+
+  const endPeek = () => {
+    hold.end()
+    setPeeking(false)
+  }
 
   const canSave = url.trim().length > 0 && password.length > 0 && !busy
 
@@ -113,9 +135,13 @@ export function VaultCollectModal({
               type="button"
               className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink p-1"
               title="按住查看"
-              onMouseDown={() => setPeeking(true)}
-              onMouseUp={() => setPeeking(false)}
-              onMouseLeave={() => setPeeking(false)}
+              onPointerDown={(e) => {
+                e.preventDefault()
+                startPeek()
+              }}
+              onPointerUp={endPeek}
+              onPointerCancel={endPeek}
+              onPointerLeave={endPeek}
             >
               <Icon name="eye" size={14} />
             </button>
