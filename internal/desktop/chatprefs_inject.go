@@ -139,6 +139,9 @@ func (a *App) chatPrefAuditEnabled() bool {
 }
 
 // chatPrefModelLocal 查通行证清单：当前模型是否标 Local。非通行证直接 unknown。
+//
+// 租户从会话 BaseURL 反解（与 OA / SessionModels 同一条红线），不读
+// a.passportTenant——那是「下一个会话」的选择，改设置未重开会话时两者会分叉。
 func (a *App) chatPrefModelLocal(cfg *engine.Config) (known, local bool) {
 	if !usingPassport(cfg) {
 		return false, false
@@ -147,12 +150,7 @@ func (a *App) chatPrefModelLocal(cfg *engine.Config) (known, local bool) {
 	if modelID == "" {
 		return false, false
 	}
-	tenant := ""
-	if a != nil {
-		a.mu.Lock()
-		tenant = a.passportTenant
-		a.mu.Unlock()
-	}
+	tenant := passportTenantOf(cfg.BaseURL)
 	models, err := a.passportModelsTimeout(tenant, localModelColdTimeout)
 	if err != nil {
 		debugLog("chatprefs: 模型清单查询失败: %v", err)

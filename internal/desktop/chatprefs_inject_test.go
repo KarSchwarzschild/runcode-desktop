@@ -1,6 +1,8 @@
 package desktop
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -110,5 +112,39 @@ func TestApplyChatPrefInjectSetsMainOnlyAppend(t *testing.T) {
 	app.applyChatPrefInject("sess", cfg, opts)
 	if opts.MainSystemPromptAppend != "" {
 		t.Fatalf("non-passport must not inject: %q", opts.MainSystemPromptAppend)
+	}
+}
+
+// 改了设置里的「下一个会话」租户后，仍在跑的会话必须按自己的 BaseURL 查清单，
+// 不能拿 a.passportTenant 去判 Local——否则会查错租户，闸门误拒或误放。
+func TestChatPrefModelLocalUsesSessionBaseURLTenant(t *testing.T) {
+	isolateConfigDir(t)
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[{"id":"local-model","local":true}]}`))
+	}))
+	defer srv.Close()
+	t.Setenv("RUNCODE_BRIDGE_BASE_URL", srv.URL)
+
+	app := New(&recordingSink{})
+	app.tokens.setInMemory(tokenSet{AccessToken: "AT", Expiry: time.Now().Add(time.Hour)})
+	app.mu.Lock()
+	app.passportTenant = "tenant-next"
+	app.mu.Unlock()
+
+	cfg := &engine.Config{
+		Provider:    "openai",
+		Model:       "local-model",
+		BaseURL:     srv.URL + "/t/tenant-live/v1",
+		TokenSource: func() (string, error) { return "AT", nil },
+	}
+	known, local := app.chatPrefModelLocal(cfg)
+	if !known || !local {
+		t.Fatalf("want known local model, got known=%v local=%v path=%q", known, local, gotPath)
+	}
+	if gotPath != "/t/tenant-live/v1/models" {
+		t.Fatalf("models path = %q, want live session tenant (not passportTenant=tenant-next)", gotPath)
 	}
 }
