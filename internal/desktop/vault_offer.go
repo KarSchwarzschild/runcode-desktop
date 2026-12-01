@@ -208,7 +208,25 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 		e := list.Entries[len(list.Entries)-1]
 		id, name = e.ID, e.Name
 	}
-	return fmt.Sprintf("已存入本机保险箱：name=%s id=%s url=%s。请改用【本机凭据：%s】引用，勿再复述明文。保存≠注入终端或授权登录。", name, id, url, name), nil
+	injectNote := "；未自动注入（可调用 use_vault_env 或开启自动登录）"
+	if vaultAutoLoginEnabled(loadRawConfig()) {
+		if gerr := a.grantVaultEnv(sessionID, name); gerr != nil {
+			injectNote = "；自动注入失败: " + gerr.Error()
+		} else {
+			env := ""
+			for _, e := range list.Entries {
+				if e.ID == id || e.Name == name {
+					env = effectiveVaultEnvKey(e)
+					break
+				}
+			}
+			if env == "" {
+				env = deriveVaultEnvKey(name)
+			}
+			injectNote = fmt.Sprintf("；已注入本会话 Bash 环境变量 $%s", env)
+		}
+	}
+	return fmt.Sprintf("已存入本机保险箱：name=%s id=%s url=%s。请改用【本机凭据：%s】引用，勿再复述明文%s。", name, id, url, name, injectNote), nil
 }
 
 func (a *App) AnswerVaultOffer(req protocol.AnswerVaultOfferRequest) error {

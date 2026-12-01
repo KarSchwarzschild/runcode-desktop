@@ -11,11 +11,12 @@ export type VaultEntryDraft = {
   url: string
   username: string
   notes: string
+  envKey: string
   value: string
 }
 
 export function emptyVaultDraft(): VaultEntryDraft {
-  return { id: '', url: '', username: '', notes: '', value: '' }
+  return { id: '', url: '', username: '', notes: '', envKey: '', value: '' }
 }
 
 export function draftFromEntry(e: VaultEntryView): VaultEntryDraft {
@@ -24,6 +25,7 @@ export function draftFromEntry(e: VaultEntryView): VaultEntryDraft {
     url: (e.url || e.name || '').trim(),
     username: e.username ?? '',
     notes: e.notes ?? '',
+    envKey: e.envKey ?? '',
     value: '',
   }
 }
@@ -167,6 +169,16 @@ export function VaultEntryModal({
             </button>
           </div>
           {peekErr && <div className="mt-1"><InlineError variant="text">{peekErr}</InlineError></div>}
+        </FieldRow>
+
+        <FieldRow label="环境变量">
+          <input
+            className={FIELD}
+            disabled={!writable}
+            value={draft.envKey}
+            onChange={(e) => onChange({ ...draft, envKey: e.target.value })}
+            placeholder="可选，默认 VAULT_<名称>"
+          />
         </FieldRow>
 
         <FieldRow label="备注">

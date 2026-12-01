@@ -10,6 +10,7 @@ type VaultEntryView struct {
 	URL       string `json:"url"`
 	Username  string `json:"username,omitempty"`
 	Notes     string `json:"notes,omitempty"`
+	EnvKey    string `json:"envKey,omitempty"`
 	UpdatedAt string `json:"updatedAt,omitempty"`
 	HasValue  bool   `json:"hasValue"`
 }
@@ -24,7 +25,7 @@ type VaultSettingsView struct {
 	// OfferSave（文案：提示保存密码和密钥）为真时允许 offer_vault_save 弹窗；
 	// 不再控制 Composer 发送前启发式（该路径已删除）。
 	OfferSave     bool          `json:"offerSave"`
-	// AutoLogin 为预留 mock 开关，当前不驱动任何自动登录/填充。
+	// AutoLogin：保存成功后自动把该条注入本会话 Bash 环境变量。
 	AutoLogin     bool          `json:"autoLogin"`
 	SecretStorage SecretStorage `json:"secretStorage"`
 }
@@ -41,6 +42,7 @@ type SaveVaultEntryRequest struct {
 	URL      string `json:"url"`
 	Username string `json:"username,omitempty"`
 	Notes    string `json:"notes,omitempty"`
+	EnvKey   string `json:"envKey,omitempty"`
 	// Label 兼容旧客户端；非空且 Notes 空时当作 Notes。
 	Label string `json:"label,omitempty"`
 	Value string `json:"value,omitempty"`
@@ -56,7 +58,7 @@ type SetVaultOfferSaveRequest struct {
 	OfferSave bool `json:"offerSave"`
 }
 
-// SetVaultAutoLoginRequest 写入「自动登录」mock 开关（不驱动真实登录）。
+// SetVaultAutoLoginRequest 写入「自动登录」：保存后是否自动注入本会话 Bash env。
 type SetVaultAutoLoginRequest struct {
 	AutoLogin bool `json:"autoLogin"`
 }

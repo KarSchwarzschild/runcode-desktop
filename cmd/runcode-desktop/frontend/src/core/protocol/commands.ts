@@ -5,7 +5,7 @@
 // Regenerate with: go run ./tools/protogen
 
 import { Call } from '@wailsio/runtime';
-import type { AgentList, AgentSaveRequest, AnswerVaultOfferRequest, ArtifactReference, CodexDeviceCode, CodexModel, CodexStatus, CompactResult, ContextAuditInfo, CustomModel, DeleteVaultEntryRequest, DirectoryAccessRequest, DirectoryAccessView, EditDiff, EditRecord, Info, MCPServerInfo, MCPServerInput, McpMarketEntry, MemoryInfo, ModelContextView, ModelReference, OpenSessionInfo, PassportModel, PassportStatus, PassportTenant, PeekVaultSecretRequest, PeekVaultSecretResult, PlanApproveRequest, PlanApproveResult, PlanDoc, PlanRun, ProjectContextInfo, QuestionDraft, QuestionReceipt, QuestionReference, RecorderDeviceList, RecorderSettings, RecordingInfo, ResumedSession, RuntimeInfo, SaveCustomModelRequest, SaveModelContextSettingsRequest, SaveSettingsRequest, SaveVaultEntryRequest, SaveVisionSettingsRequest, SecretStorage, SessionInfo, SessionSummary, SetPlatformImageCapabilityRequest, SetVaultAutoLoginRequest, SetVaultOfferSaveRequest, SettingsView, SkillList, SkillMarketPage, SkillSaveRequest, StartRecordingRequest, StartSessionRequest, SubmitQuestionRequest, ToolInfo, UpdateInfo, VaultList, VaultSettingsView, VisionSettings } from './types';
+import type { AgentList, AgentSaveRequest, AnswerVaultCollectRequest, AnswerVaultOfferRequest, ArtifactReference, CodexDeviceCode, CodexModel, CodexStatus, CompactResult, ContextAuditInfo, CustomModel, DeleteVaultEntryRequest, DirectoryAccessRequest, DirectoryAccessView, EditDiff, EditRecord, Info, MCPServerInfo, MCPServerInput, McpMarketEntry, MemoryInfo, ModelContextView, ModelReference, OpenSessionInfo, PassportModel, PassportStatus, PassportTenant, PeekVaultSecretRequest, PeekVaultSecretResult, PlanApproveRequest, PlanApproveResult, PlanDoc, PlanRun, ProjectContextInfo, QuestionDraft, QuestionReceipt, QuestionReference, RecorderDeviceList, RecorderSettings, RecordingInfo, ResumedSession, RuntimeInfo, SaveCustomModelRequest, SaveModelContextSettingsRequest, SaveSettingsRequest, SaveVaultEntryRequest, SaveVisionSettingsRequest, SecretStorage, SessionInfo, SessionSummary, SetPlatformImageCapabilityRequest, SetVaultAutoLoginRequest, SetVaultOfferSaveRequest, SettingsView, SkillList, SkillMarketPage, SkillSaveRequest, StartRecordingRequest, StartSessionRequest, SubmitQuestionRequest, ToolInfo, UpdateInfo, VaultList, VaultSettingsView, VisionSettings } from './types';
 
 // APP 是 desktop.App 在 Wails v3 绑定表里的全限定名。v3 按
 // "<包路径>.<类型>.<方法>" 定位方法(pkg/application/bindings.go 的 fqn)。
@@ -29,6 +29,16 @@ export function activeTenant(): Promise<string> {
 // kind: idempotent-set
 export function answerAskpass(id: string, password: string): Promise<void> {
   return call<void>('AnswerAskpass', id, password);
+}
+
+// kind: idempotent-set
+export function answerVaultCollect(req: AnswerVaultCollectRequest): Promise<void> {
+  return call<void>('AnswerVaultCollect', req);
+}
+
+// kind: idempotent-set
+export function answerVaultEnv(id: string): Promise<void> {
+  return call<void>('AnswerVaultEnv', id);
 }
 
 // kind: idempotent-set
@@ -63,6 +73,16 @@ export function cancelRuntimeInstall(id: string): Promise<void> {
 // kind: idempotent-set
 export function cancelUpdateDownload(): Promise<UpdateInfo> {
   return call<UpdateInfo>('CancelUpdateDownload');
+}
+
+// kind: idempotent-set
+export function cancelVaultCollect(id: string): Promise<void> {
+  return call<void>('CancelVaultCollect', id);
+}
+
+// kind: idempotent-set
+export function cancelVaultEnv(id: string): Promise<void> {
+  return call<void>('CancelVaultEnv', id);
 }
 
 // kind: idempotent-set
@@ -237,7 +257,7 @@ export function getQuestion(ref: QuestionReference): Promise<QuestionDraft> {
   return call<QuestionDraft>('GetQuestion', ref);
 }
 
-// GetVaultSettings 返回提示保存 / 自动登录（mock）与本机凭据存储状态。
+// GetVaultSettings 返回提示保存 / 自动登录与本机凭据存储状态。
 // kind: query
 export function getVaultSettings(): Promise<VaultSettingsView> {
   return call<VaultSettingsView>('GetVaultSettings');
@@ -813,7 +833,7 @@ export function setToolEnabled(name: string, scope: string, enabled: boolean): P
   return call<void>('SetToolEnabled', name, scope, enabled);
 }
 
-// SetVaultAutoLogin 写入「自动登录」mock 开关；不驱动任何真实登录。
+// SetVaultAutoLogin 写入「自动登录」：保存后是否自动注入本会话 Bash env。
 // kind: idempotent-set
 export function setVaultAutoLogin(req: SetVaultAutoLoginRequest): Promise<VaultSettingsView> {
   return call<VaultSettingsView>('SetVaultAutoLogin', req);

@@ -73,7 +73,7 @@ func TestConfigureSessionWiresOptions(t *testing.T) {
 	for i, tl := range opts.ExtraTools {
 		toolNames[i] = tl.Name()
 	}
-	want := []string{"open_preview", "ReadOffice", "plan_write", "install_runtime", "offer_vault_save", "use_vault_clipboard", "open_browser"}
+	want := []string{"open_preview", "ReadOffice", "plan_write", "install_runtime", "offer_vault_save", "collect_vault_secret", "use_vault_clipboard", "use_vault_env", "open_browser"}
 	if strings.Join(toolNames, ",") != strings.Join(want, ",") {
 		t.Fatalf("ExtraTools = %v, want %v", toolNames, want)
 	}

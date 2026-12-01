@@ -300,45 +300,80 @@ func TestVaultRejectsInvalidName(t *testing.T) {
 	}
 }
 
-// TestVaultSaveDoesNotInjectToolEnv 是 P0 隔离证明：保存保险箱条目后，
-// 会话配置注入路径（applyRuntimeEnv / mergeToolEnv）不得出现该 name 或明文。
-func TestVaultSaveDoesNotInjectToolEnv(t *testing.T) {
+// TestVaultSaveDoesNotInjectWithoutGrant：仅保存不得写入会话 ToolEnv。
+func TestVaultSaveDoesNotInjectWithoutGrant(t *testing.T) {
 	isolateConfigDir(t)
 	if _, ok := protectSecret("probe"); !ok {
 		t.Skip("本机无法 protectSecret，跳过需落盘密文的用例")
 	}
 	const name = "VAULT_ISO_MARKER"
 	app := New(&recordingSink{})
+	live := map[string]string{}
+	app.mu.Lock()
+	app.sessions["s_iso"] = &sessionEntry{id: "s_iso", toolEnvLive: live}
+	app.focused = "s_iso"
+	app.mu.Unlock()
 	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
-		Name:  name,
-		Label: "isolation",
-		Value: vaultTestSecret,
+		Name: name, URL: "http://iso.example/", Value: vaultTestSecret,
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if len(live) != 0 {
+		t.Fatalf("save without grant leaked into ToolEnv: %#v", live)
+	}
 	cfg := engineConfigForIsolation(t, app)
 	if cfg.ToolEnv != nil {
-		if v, ok := cfg.ToolEnv[name]; ok {
-			t.Fatalf("vault name leaked into ToolEnv: %q", v)
-		}
 		for k, v := range cfg.ToolEnv {
-			if k == name || strings.Contains(v, vaultTestSecret) || strings.Contains(v, name) {
+			if strings.Contains(v, vaultTestSecret) {
 				t.Fatalf("vault material in ToolEnv[%q]=%q", k, v)
 			}
 		}
 	}
 }
 
-// TestVaultSourceForbidsToolEnvInjection 静态断言保险箱实现未接线 mergeToolEnv / request_secret。
-func TestVaultSourceForbidsToolEnvInjection(t *testing.T) {
-	data, err := os.ReadFile("vault.go")
-	if err != nil {
+func TestVaultGrantInjectsAndClearOnClose(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret")
+	}
+	app := New(&recordingSink{})
+	live := map[string]string{"KEEP": "1"}
+	app.mu.Lock()
+	app.sessions["s_g"] = &sessionEntry{id: "s_g", toolEnvLive: live, vaultEnvKeys: map[string]struct{}{}}
+	app.focused = "s_g"
+	app.mu.Unlock()
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name: "SITE_LOGIN", URL: "http://127.0.0.1:8765/", Username: "u",
+		EnvKey: "VAULT_TEST_PASS", Value: vaultTestSecret,
+	}); err != nil {
 		t.Fatal(err)
 	}
-	src := string(data)
-	for _, bad := range []string{"mergeToolEnv(", "request_secret", "RevealVault", "cfg.ToolEnv["} {
-		if strings.Contains(src, bad) {
-			t.Fatalf("vault.go must not contain %q (P0: save ≠ ToolEnv inject)", bad)
-		}
+	if err := app.grantVaultEnv("s_g", "SITE_LOGIN"); err != nil {
+		t.Fatal(err)
+	}
+	if live["VAULT_TEST_PASS"] != vaultTestSecret {
+		t.Fatalf("expected inject, got %#v", live)
+	}
+	if live["VAULT_TEST_PASS_USER"] != "u" {
+		t.Fatalf("expected username inject, got %#v", live)
+	}
+	app.mu.Lock()
+	e := app.sessions["s_g"]
+	app.clearVaultInjectLocked(e)
+	app.mu.Unlock()
+	if _, ok := live["VAULT_TEST_PASS"]; ok {
+		t.Fatal("clear should remove vault keys")
+	}
+	if live["KEEP"] != "1" {
+		t.Fatal("clear must not wipe unrelated ToolEnv keys")
+	}
+}
+
+func TestVaultEnvKeyBlacklist(t *testing.T) {
+	if err := validateVaultEnvKey("PATH"); err == nil {
+		t.Fatal("PATH should be rejected")
+	}
+	if err := validateVaultEnvKey("VAULT_OK"); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -100,6 +100,11 @@ type sessionEntry struct {
 	// lastUserTextRaw is the same message before vault redaction, used only to
 	// validate offer_vault_save secrets (model never sees this field).
 	lastUserTextRaw string
+	// toolEnvLive is the same map reference as engine.Config.ToolEnv for this
+	// session (see phase0-engine-notes). Vault grants mutate it in place.
+	toolEnvLive map[string]string
+	// vaultEnvKeys tracks keys this session injected so close can clear them.
+	vaultEnvKeys map[string]struct{}
 	// closed 记录引擎侧会话已经关闭。条目本身要留在表里——关闭后「已编辑」卡片
 	// 仍然可复审,直到下一个会话开出来把它替换掉。
 	closed bool
@@ -167,9 +172,13 @@ type App struct {
 	privGate   *privilegeGate
 	askpass    *askpassBroker
 	askpassSrv atomic.Pointer[askpassServer]
-	// vaultOffer / vaultUse：提议保存与用密（剪贴板）确认通道，见 vault_offer.go / vault_use.go。
-	vaultOffer *vaultOfferBroker
-	vaultUse   *vaultUseBroker
+	// vaultOffer / vaultCollect / vaultUse / vaultEnv：保险箱确认通道。
+	vaultOffer   *vaultOfferBroker
+	vaultCollect *vaultCollectBroker
+	vaultUse     *vaultUseBroker
+	vaultEnv     *vaultEnvBroker
+	// pendingToolEnv：configureSession 拍下的 ToolEnv 引用，Create 成功后挂到 sessionEntry。
+	pendingToolEnv map[string]string
 
 	exit exitState
 
@@ -316,7 +325,9 @@ func newWithBuild(sink EventSink, build host.BuildFunc) *App {
 	a.privGate = newPrivilegeGate()
 	a.askpass = newAskpassBroker(func(name string, payload any) { a.sink.Emit(name, payload) }, a.privGate)
 	a.vaultOffer = newVaultOfferBroker(func(name string, payload any) { a.sink.Emit(name, payload) })
+	a.vaultCollect = newVaultCollectBroker(func(name string, payload any) { a.sink.Emit(name, payload) })
 	a.vaultUse = newVaultUseBroker(func(name string, payload any) { a.sink.Emit(name, payload) })
+	a.vaultEnv = newVaultEnvBroker(func(name string, payload any) { a.sink.Emit(name, payload) })
 	return a
 }
 
@@ -669,8 +680,10 @@ var hostToolClasses = func() map[string]permissions.ToolClass {
 		previewtool.Name:    permissions.ClassReadOnly,
 		officetool.Name:     permissions.ClassReadOnly,
 		runtimetool.Name:         permissions.ClassMutating,
-		vaulttool.Name:           permissions.ClassMutating,
-		vaulttool.UseClipboard:   permissions.ClassMutating,
+		vaulttool.Name:         permissions.ClassMutating,
+		vaulttool.CollectName:  permissions.ClassMutating,
+		vaulttool.UseClipboard: permissions.ClassMutating,
+		vaulttool.UseEnv:       permissions.ClassMutating,
 		browsertool.Name:         permissions.ClassMutating,
 		imageinput.ToolName:      permissions.ClassReadOnly,
 	}
@@ -816,8 +829,13 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 	// runtimetool.go）。每次调用都要用户批准（ClassMutating，见 hostToolClasses）。
 	// 只进主会话：子代理拿不到 ExtraTools，提示词里给了它们"请用户去设置页装"的退路。
 	opts.ExtraTools = append(opts.ExtraTools, runtimetool.New(runtimeInstaller{app: a}))
-	// 保险箱：提议保存 + 唯一受信用密（复制到剪贴板）。不注入 ToolEnv；子代理无 ExtraTools。
-	opts.ExtraTools = append(opts.ExtraTools, vaulttool.New(vaultOfferer{app: a}), vaulttool.NewClipboard(vaultClipboardUser{app: a}))
+	// 保险箱：收密 / 缺密收密 / 剪贴板 / 会话 env 注入。子代理无 ExtraTools。
+	opts.ExtraTools = append(opts.ExtraTools,
+		vaulttool.New(vaultOfferer{app: a}),
+		vaulttool.NewCollect(vaultCollector{app: a}),
+		vaulttool.NewClipboard(vaultClipboardUser{app: a}),
+		vaulttool.NewEnv(vaultEnvUser{app: a}),
+	)
 	appendSystemPrompt(cfg, a.vaultSystemPrompt())
 	// Browser navigation is a user-visible external action, not a read-only preview.
 	opts.ExtraTools = append(opts.ExtraTools, browsertool.New(openBrowserContext))
@@ -865,6 +883,12 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 	}
 	appendSystemPrompt(cfg, a.platformPrivilegePrompt())
 
+	// Ensure a live ToolEnv map so mid-session vault grants can mutate in place
+	// (same reference as ToolContext.Env / Bash baseEnv).
+	if cfg.ToolEnv == nil {
+		cfg.ToolEnv = map[string]string{}
+	}
+
 	// Fresh edit store per session ("已编辑" undo/review), bound to the
 	// session's edit directory before the first tool can run.
 	edits := newEditStore()
@@ -874,6 +898,7 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 	a.pendingEdits = edits
 	a.pendingPlans = plans
 	a.pendingEmit = sctx.Emit
+	a.pendingToolEnv = cfg.ToolEnv
 	a.mu.Unlock()
 }
 
@@ -1068,8 +1093,8 @@ func (a *App) buildSessionResolvedHeld(ctx context.Context, cfg engine.Config, p
 		}
 	}
 	a.mu.Lock()
-	pendingEdits, pendingPlans, pendingEmit := a.pendingEdits, a.pendingPlans, a.pendingEmit
-	a.pendingEdits, a.pendingPlans, a.pendingEmit = nil, nil, nil
+	pendingEdits, pendingPlans, pendingEmit, pendingToolEnv := a.pendingEdits, a.pendingPlans, a.pendingEmit, a.pendingToolEnv
+	a.pendingEdits, a.pendingPlans, a.pendingEmit, a.pendingToolEnv = nil, nil, nil, nil
 	if err != nil {
 		a.mu.Unlock()
 		return SessionInfo{}, err
@@ -1082,6 +1107,8 @@ func (a *App) buildSessionResolvedHeld(ctx context.Context, cfg engine.Config, p
 	entry := a.entryLocked(id)
 	entry.connectionConfig, entry.passport, entry.tenantID = cfg, passport, strings.TrimSpace(tenantID)
 	entry.modelRef = modelRef
+	entry.toolEnvLive = pendingToolEnv
+	entry.vaultEnvKeys = nil
 	// 锁跟着会话进内存:此后闸门、模型切换拦截、出网工具封锁读的都是这一份。
 	oaLock, oaLocked := readOALock(cfg.CWD, id)
 	if oaLocked {
@@ -1153,6 +1180,8 @@ func (a *App) closeEntryHeld(ctx context.Context, e *sessionEntry, drop bool) er
 		}
 	}
 	a.mu.Lock()
+	a.clearVaultInjectLocked(e)
+	e.toolEnvLive = nil
 	e.closed = true
 	e.turnActive = false
 	e.lastUserText = ""

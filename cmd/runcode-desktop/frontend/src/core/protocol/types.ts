@@ -34,6 +34,10 @@ export const Events = {
   TurnError: 'turn:error',
   TurnQueued: 'turn:queued',
   Update: 'update:status',
+  VaultCollectDone: 'vault:collect_done',
+  VaultCollectRequest: 'vault:collect_request',
+  VaultEnvDone: 'vault:env_done',
+  VaultEnvRequest: 'vault:env_request',
   VaultOfferDone: 'vault:offer_done',
   VaultOfferRequest: 'vault:offer_request',
   VaultUseDone: 'vault:use_done',
@@ -192,6 +196,17 @@ export interface AgentSaveRequest {
   model: string;
   prompt: string;
   scope: string;
+}
+
+// Mirrors protocol.AnswerVaultCollectRequest. AnswerVaultCollectRequest 用户确认收密；Password 仅用于本次写入，不落事件日志。
+export interface AnswerVaultCollectRequest {
+  id: string;
+  url: string;
+  username?: string;
+  notes?: string;
+  envKey?: string;
+  name?: string;
+  password: string;
 }
 
 // Mirrors protocol.AnswerVaultOfferRequest. AnswerVaultOfferRequest 用户确认保存时带回的可编辑字段（密码明文仍以服务端 pending 为准）。
@@ -892,6 +907,7 @@ export interface SaveVaultEntryRequest {
   url: string;
   username?: string;
   notes?: string;
+  envKey?: string;
   label?: string;
   value?: string;
 }
@@ -945,7 +961,7 @@ export interface SetPlatformImageCapabilityRequest {
   supportsImages?: boolean;
 }
 
-// Mirrors protocol.SetVaultAutoLoginRequest. SetVaultAutoLoginRequest 写入「自动登录」mock 开关（不驱动真实登录）。
+// Mirrors protocol.SetVaultAutoLoginRequest. SetVaultAutoLoginRequest 写入「自动登录」：保存后是否自动注入本会话 Bash env。
 export interface SetVaultAutoLoginRequest {
   autoLogin: boolean;
 }
@@ -1148,6 +1164,22 @@ export interface UpdateInfo {
   installHint: string;
 }
 
+// Mirrors protocol.VaultCollectDone. VaultCollectDone 撤回一次请求。
+export interface VaultCollectDone {
+  id: string;
+}
+
+// Mirrors protocol.VaultCollectRequest. VaultCollectRequest 发给前端的表单初值（无密码）。
+export interface VaultCollectRequest {
+  id: string;
+  sessionId: string;
+  url: string;
+  username?: string;
+  notes?: string;
+  envKey?: string;
+  reason?: string;
+}
+
 // Mirrors protocol.VaultEntryView. VaultEntryView 是保险箱条目的公开投影。 密文只属于本机配置；列表只返回元数据。从未把 value / valueProtected 放进本结构。 无 URL 时 Url 填 Name（展示用），Name 仍供脱敏标记与工具引用。
 export interface VaultEntryView {
   id: string;
@@ -1155,8 +1187,24 @@ export interface VaultEntryView {
   url: string;
   username?: string;
   notes?: string;
+  envKey?: string;
   updatedAt?: string;
   hasValue: boolean;
+}
+
+// Mirrors protocol.VaultEnvDone. VaultEnvDone 撤回一次请求。
+export interface VaultEnvDone {
+  id: string;
+}
+
+// Mirrors protocol.VaultEnvRequest. VaultEnvRequest 发给前端（无明文）。
+export interface VaultEnvRequest {
+  id: string;
+  sessionId: string;
+  name: string;
+  url?: string;
+  username?: string;
+  envKey: string;
 }
 
 // Mirrors protocol.VaultList. VaultList 是 ListVaultEntries 的返回值。

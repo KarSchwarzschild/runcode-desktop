@@ -17,8 +17,7 @@ import (
 // 密文只属于本机配置；列表只返回元数据。未提供新值表示保留旧密文，不表示清空。
 // 系统无法保护新值或配置写入失败时，保留旧条目并报错；不得降级为明文保存。
 //
-// 保存 ≠ 授权任何工具读取，也不写入 Config.ToolEnv。
-// 「自动登录」开关仅为 mock，不在此包驱动任何登录/填充。
+// 保存 ≠ 自动注入。注入须 Grant（自动登录或 use_vault_env），且只改本会话 ToolEnv。
 
 const (
 	vaultNameMaxLen  = 64
@@ -28,6 +27,17 @@ const (
 )
 
 var vaultNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
+
+// env keys that must never be overwritten by vault inject.
+var vaultEnvKeyBlacklist = map[string]struct{}{
+	"PATH": {}, "PATHEXT": {}, "SYSTEMROOT": {}, "WINDIR": {},
+	"LD_LIBRARY_PATH": {}, "LD_PRELOAD": {}, "DYLD_LIBRARY_PATH": {}, "DYLD_INSERT_LIBRARIES": {},
+	"PYTHONPATH": {}, "PYTHONHOME": {},
+	"SSL_CERT_FILE": {}, "SSL_CERT_DIR": {}, "REQUESTS_CA_BUNDLE": {}, "CURL_CA_BUNDLE": {},
+	"HTTP_PROXY": {}, "HTTPS_PROXY": {}, "ALL_PROXY": {}, "NO_PROXY": {},
+	"http_proxy": {}, "https_proxy": {}, "all_proxy": {}, "no_proxy": {},
+	"SUDO_ASKPASS": {}, "SSH_ASKPASS": {}, "DISPLAY": {}, "DBUS_SESSION_BUS_ADDRESS": {},
+}
 
 func vaultOfferSaveEnabled(cfg desktopConfig) bool {
 	// 设置页「提示保存密码和密钥」：nil → 默认开启。
@@ -59,15 +69,79 @@ func vaultEntryURL(e vaultEntry) string {
 }
 
 func vaultEntryView(e vaultEntry) protocol.VaultEntryView {
-	return protocol.VaultEntryView{
+	v := protocol.VaultEntryView{
 		ID:        e.ID,
 		Name:      e.Name,
 		URL:       vaultEntryURL(e),
 		Username:  e.Username,
 		Notes:     vaultEntryNotes(e),
+		EnvKey:    strings.TrimSpace(e.EnvKey),
 		UpdatedAt: e.UpdatedAt,
 		HasValue:  e.ValueProtected != "",
 	}
+	if v.EnvKey == "" {
+		v.EnvKey = deriveVaultEnvKey(v.Name)
+	}
+	return v
+}
+
+func effectiveVaultEnvKey(v protocol.VaultEntryView) string {
+	if k := strings.TrimSpace(v.EnvKey); k != "" {
+		return k
+	}
+	return deriveVaultEnvKey(v.Name)
+}
+
+func deriveVaultEnvKey(name string) string {
+	name = strings.TrimSpace(name)
+	var b strings.Builder
+	b.WriteString("VAULT_")
+	for _, r := range name {
+		switch {
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(unicode.ToUpper(r))
+		default:
+			b.WriteByte('_')
+		}
+	}
+	out := b.String()
+	for strings.Contains(out, "__") {
+		out = strings.ReplaceAll(out, "__", "_")
+	}
+	out = strings.Trim(out, "_")
+	if out == "" || out == "VAULT" {
+		out = "VAULT_SECRET"
+	}
+	if len(out) > vaultNameMaxLen {
+		out = out[:vaultNameMaxLen]
+	}
+	return out
+}
+
+func validateVaultEnvKey(key string) error {
+	key = strings.TrimSpace(key)
+	if err := validateVaultName(key); err != nil {
+		return fmt.Errorf("环境变量名无效: %w", err)
+	}
+	if _, bad := vaultEnvKeyBlacklist[key]; bad {
+		return fmt.Errorf("环境变量名 %s 不允许被保险箱覆盖", key)
+	}
+	upper := strings.ToUpper(key)
+	if _, bad := vaultEnvKeyBlacklist[upper]; bad {
+		return fmt.Errorf("环境变量名 %s 不允许被保险箱覆盖", key)
+	}
+	return nil
+}
+
+func normalizeVaultEnvKey(key string) (string, error) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return "", nil
+	}
+	if err := validateVaultEnvKey(key); err != nil {
+		return "", err
+	}
+	return key, nil
 }
 
 func projectVaultList(entries []vaultEntry) protocol.VaultList {
@@ -192,7 +266,7 @@ func (a *App) ListVaultEntries() protocol.VaultList {
 	return projectVaultList(loadRawConfig().VaultEntries)
 }
 
-// GetVaultSettings 返回提示保存 / 自动登录（mock）与本机凭据存储状态。
+// GetVaultSettings 返回提示保存 / 自动登录与本机凭据存储状态。
 func (a *App) GetVaultSettings() protocol.VaultSettingsView {
 	cfg := loadRawConfig()
 	return protocol.VaultSettingsView{
@@ -214,7 +288,7 @@ func (a *App) SetVaultOfferSave(req protocol.SetVaultOfferSaveRequest) (protocol
 	return a.GetVaultSettings(), nil
 }
 
-// SetVaultAutoLogin 写入「自动登录」mock 开关；不驱动任何真实登录。
+// SetVaultAutoLogin 写入「自动登录」：保存后是否自动注入本会话 Bash env。
 func (a *App) SetVaultAutoLogin(req protocol.SetVaultAutoLoginRequest) (protocol.VaultSettingsView, error) {
 	v := req.AutoLogin
 	if err := updateRawConfig(func(cfg *desktopConfig) error {
@@ -252,6 +326,10 @@ func (a *App) SaveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.Vault
 	if err != nil {
 		return protocol.VaultList{}, wireError(err)
 	}
+	envKey, err := normalizeVaultEnvKey(req.EnvKey)
+	if err != nil {
+		return protocol.VaultList{}, wireError(err)
+	}
 
 	var list protocol.VaultList
 	err = updateRawConfig(func(cfg *desktopConfig) error {
@@ -283,13 +361,36 @@ func (a *App) SaveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.Vault
 			URL:      url,
 			Username: username,
 			Notes:    notes,
+			EnvKey:   envKey,
 			Label:    "", // 新写入不再用 label
 		}
 		if idx >= 0 {
 			entry.ID = cfg.VaultEntries[idx].ID
 			entry.ValueProtected = cfg.VaultEntries[idx].ValueProtected
+			if entry.EnvKey == "" {
+				entry.EnvKey = cfg.VaultEntries[idx].EnvKey
+			}
 		} else {
 			entry.ID = "vault_" + randomID()
+		}
+		resolvedKey := entry.EnvKey
+		if resolvedKey == "" {
+			resolvedKey = deriveVaultEnvKey(name)
+		}
+		if err := validateVaultEnvKey(resolvedKey); err != nil {
+			return err
+		}
+		for i, other := range cfg.VaultEntries {
+			if idx >= 0 && i == idx {
+				continue
+			}
+			otherKey := strings.TrimSpace(other.EnvKey)
+			if otherKey == "" {
+				otherKey = deriveVaultEnvKey(other.Name)
+			}
+			if strings.EqualFold(otherKey, resolvedKey) {
+				return fmt.Errorf("环境变量名 %s 已被凭据 %s 占用", resolvedKey, other.Name)
+			}
 		}
 
 		switch {

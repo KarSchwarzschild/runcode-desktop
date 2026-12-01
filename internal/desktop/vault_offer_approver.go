@@ -14,7 +14,7 @@ type vaultOfferApprover struct {
 
 func (v vaultOfferApprover) Prompt(ctx context.Context, req permissions.ApprovalRequest) (permissions.ApprovalResponse, error) {
 	switch req.Summary.ToolName {
-	case vaulttool.Name, vaulttool.UseClipboard:
+	case vaulttool.Name, vaulttool.CollectName, vaulttool.UseClipboard, vaulttool.UseEnv:
 		// ok
 	default:
 		return v.inner.Prompt(ctx, req)

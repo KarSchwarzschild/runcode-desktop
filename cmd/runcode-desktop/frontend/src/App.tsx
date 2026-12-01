@@ -15,7 +15,9 @@ import { useToast } from '@/session/use-toast'
 import { usePermissionQueue } from '@/session/use-permission-queue'
 import { useAskpass } from '@/session/use-askpass'
 import { useVaultOffer } from '@/session/use-vault-offer'
+import { useVaultCollect } from '@/session/use-vault-collect'
 import { useVaultUse } from '@/session/use-vault-use'
+import { useVaultEnv } from '@/session/use-vault-env'
 import { useWorkspaceFiles } from '@/session/use-workspace-files'
 import { usePreviewPanel } from '@/session/use-preview-panel'
 import { useConversation } from '@/session/use-conversation'
@@ -31,7 +33,9 @@ import { ChatPane } from '@/shell/chat-pane'
 import { PermissionModal } from '@/shell/permission-modal'
 import { AskpassModal } from '@/shell/askpass-modal'
 import { VaultToolOfferModal } from '@/shell/vault-tool-offer-modal'
+import { VaultCollectModal } from '@/shell/vault-collect-modal'
 import { VaultUseModal } from '@/shell/vault-use-modal'
+import { VaultEnvModal } from '@/shell/vault-env-modal'
 import { PreviewSide } from '@/shell/preview-side'
 import { Sidebar } from '@/shell/sidebar'
 import { Composer } from '@/composer'
@@ -75,7 +79,9 @@ export default function App() {
   // sudo 密码框：请求可能来自任何一条会话（不只是当前聚焦的），所以挂在最外层。
   const askpass = useAskpass()
   const vaultOffer = useVaultOffer()
+  const vaultCollect = useVaultCollect()
   const vaultUse = useVaultUse()
+  const vaultEnv = useVaultEnv()
   const workspace = useWorkspaceFiles(focusedId, () => infoRef.current?.cwd ?? '')
   const preview = usePreviewPanel(focusedId, toast.show)
   const directoryAccess = useDirectoryAccess(focusedId)
@@ -434,12 +440,28 @@ export default function App() {
           onReject={() => vaultOffer.reject(vaultOffer.current!.id)}
         />
       )}
+      {vaultCollect.current && (
+        <VaultCollectModal
+          req={vaultCollect.current}
+          remaining={vaultCollect.remaining}
+          onAccept={(fields) => vaultCollect.accept(vaultCollect.current!.id, fields)}
+          onReject={() => vaultCollect.reject(vaultCollect.current!.id)}
+        />
+      )}
       {vaultUse.current && (
         <VaultUseModal
           req={vaultUse.current}
           remaining={vaultUse.remaining}
           onAccept={() => vaultUse.accept(vaultUse.current!.id)}
           onReject={() => vaultUse.reject(vaultUse.current!.id)}
+        />
+      )}
+      {vaultEnv.current && (
+        <VaultEnvModal
+          req={vaultEnv.current}
+          remaining={vaultEnv.remaining}
+          onAccept={() => vaultEnv.accept(vaultEnv.current!.id)}
+          onReject={() => vaultEnv.reject(vaultEnv.current!.id)}
         />
       )}
     </div>

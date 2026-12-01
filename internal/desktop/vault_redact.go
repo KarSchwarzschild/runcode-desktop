@@ -7,22 +7,24 @@ import (
 	"github.com/wt68/runcode/internal/vaulttool"
 )
 
-// vaultSystemPrompt 告诉模型如何提议保存，并列出已登记名称（无值）。
+// vaultSystemPrompt 告诉模型如何收密 / 注入，并列出已登记名称（无值）。
 func (a *App) vaultSystemPrompt() string {
 	var b strings.Builder
-	b.WriteString("## Local password vault\n")
-	b.WriteString("Users may paste a site URL, username, and password. ")
-	b.WriteString("If long-term storage would help, call `")
+	b.WriteString("## Local password vault (Bash server access)\n")
+	b.WriteString("Credentials are for scripts that log into servers via Bash env vars.\n")
+	b.WriteString("- If the user pasted a password in chat: call `")
 	b.WriteString(vaulttool.Name)
-	b.WriteString("` **once** with `url`, `username`, and `secret` (the password only). ")
-	b.WriteString("Never save the username as `secret`, and never make two calls to store username and password separately. ")
-	b.WriteString("`secret` must be an exact substring of a recent user message. ")
-	b.WriteString("The user confirms in the app. After success, refer to 【本机凭据：NAME】 and do not repeat plaintext. ")
-	b.WriteString("Saving does **not** inject environment variables.\n")
-	b.WriteString("To let the user paste a saved secret themselves, call `")
+	b.WriteString("` **once** with `url`, `username`, and `secret` (password only).\n")
+	b.WriteString("- If a script needs a password but chat has none: call `")
+	b.WriteString(vaulttool.CollectName)
+	b.WriteString("` with `url` (and optional username). Never put the password in tool args.\n")
+	b.WriteString("- To inject into this session's Bash environment: call `")
+	b.WriteString(vaulttool.UseEnv)
+	b.WriteString("` with `name` or `url` (user confirms). Then scripts read `$ENV_KEY`.\n")
+	b.WriteString("- Fallback paste: `")
 	b.WriteString(vaulttool.UseClipboard)
-	b.WriteString("` with only the credential `name`. That copies to the system clipboard after user confirm; you never see the plaintext. ")
-	b.WriteString("There is no shell/ToolEnv injection and no automatic login.\n")
+	b.WriteString("` copies to the OS clipboard after confirm.\n")
+	b.WriteString("Never save username as `secret`. After save, refer to 【本机凭据：NAME】 and do not repeat plaintext.\n")
 	names := a.vaultEntryNames()
 	if len(names) == 0 {
 		b.WriteString("Currently registered credentials: (none).\n")
