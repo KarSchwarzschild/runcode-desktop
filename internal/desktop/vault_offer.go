@@ -135,12 +135,6 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 	if sessionID == "" {
 		sessionID = a.liveSessionIDOrEmpty()
 	}
-	if existing := a.vaultNameForPlaintext(offer.Secret); existing != "" {
-		return fmt.Sprintf("该凭据已在本机保险箱中（name=%s）。请改用【本机凭据：%s】引用，勿再复述明文。", existing, existing), nil
-	}
-	if !a.userTextContainsSecret(sessionID, offer.Secret) {
-		return "", errVaultOfferNotInUser
-	}
 	// 补全展示用 URL
 	if offer.URL == "" {
 		if host := extractHostish(offer.Notes); host != "" {
@@ -148,6 +142,12 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 		} else if offer.Name != "" {
 			offer.URL = offer.Name
 		}
+	}
+	if existing := a.vaultNameForCredential(offer.Secret, offer.URL, offer.Username); existing != "" {
+		return fmt.Sprintf("该凭据已在本机保险箱中（name=%s）。请改用【本机凭据：%s】引用，勿再复述明文。", existing, existing), nil
+	}
+	if !a.userTextContainsSecret(sessionID, offer.Secret) {
+		return "", errVaultOfferNotInUser
 	}
 	ans, err := a.vaultOffer.ask(ctx, sessionID, offer)
 	if err != nil {
@@ -184,45 +184,17 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 			req.ID = id
 		}
 	}
-	list, err := a.SaveVaultEntry(req)
+	_, saved, _, err := a.saveVaultEntry(req)
 	if err != nil {
 		return "", err
 	}
-	id, name := "", saveName
-	for _, e := range list.Entries {
-		if url != "" && strings.EqualFold(e.URL, url) && e.Username == username {
-			id, name = e.ID, e.Name
-			break
-		}
-	}
-	if id == "" && len(list.Entries) > 0 {
-		// 回退：按派生名或末条
-		for _, e := range list.Entries {
-			if saveName != "" && strings.EqualFold(e.Name, saveName) {
-				id, name = e.ID, e.Name
-				break
-			}
-		}
-	}
-	if id == "" && len(list.Entries) > 0 {
-		e := list.Entries[len(list.Entries)-1]
-		id, name = e.ID, e.Name
-	}
+	id, name := saved.ID, saved.Name
+	env := effectiveVaultEnvKey(saved)
 	injectNote := "；未自动注入（可调用 use_vault_env 或开启自动登录）"
 	if vaultAutoLoginEnabled(loadRawConfig()) {
 		if gerr := a.grantVaultEnv(sessionID, name); gerr != nil {
 			injectNote = "；自动注入失败: " + gerr.Error()
 		} else {
-			env := ""
-			for _, e := range list.Entries {
-				if e.ID == id || e.Name == name {
-					env = effectiveVaultEnvKey(e)
-					break
-				}
-			}
-			if env == "" {
-				env = deriveVaultEnvKey(name)
-			}
 			injectNote = fmt.Sprintf("；已注入本会话 Bash 环境变量 $%s", env)
 		}
 	}
@@ -280,9 +252,6 @@ func (a *App) userTextContainsSecret(sessionID, secret string) bool {
 	if last != "" && strings.Contains(last, secret) {
 		return true
 	}
-	if a.vaultNameForPlaintext(secret) != "" {
-		return true
-	}
 	sess, err := a.sessionHandleOf(sessionID)
 	if err != nil {
 		return false
@@ -303,12 +272,22 @@ func (a *App) userTextContainsSecret(sessionID, secret string) bool {
 	return false
 }
 
-func (a *App) vaultNameForPlaintext(secret string) string {
+func (a *App) vaultNameForCredential(secret, rawURL, username string) string {
 	if a == nil || secret == "" {
 		return ""
 	}
+	username = strings.TrimSpace(username)
+	wantURL, wantURLOK := normalizeVaultEndpoint(rawURL)
 	for _, e := range loadRawConfig().VaultEntries {
-		if e.ValueProtected == "" || e.Name == "" {
+		if e.ValueProtected == "" || e.Name == "" || strings.TrimSpace(e.Username) != username {
+			continue
+		}
+		if wantURLOK {
+			gotURL, ok := normalizeVaultEndpoint(vaultEntryURL(e))
+			if !ok || !vaultEndpointMatches(wantURL, gotURL) {
+				continue
+			}
+		} else if !strings.EqualFold(strings.TrimRight(vaultEntryURL(e), "/"), strings.TrimRight(strings.TrimSpace(rawURL), "/")) {
 			continue
 		}
 		plain, ok := unprotectSecret(e.ValueProtected)

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	engine "gitlab.ouc-online.com.cn/aibase/agentloop"
 	"github.com/wt68/runcode/internal/protocol"
+	engine "gitlab.ouc-online.com.cn/aibase/agentloop"
 )
 
 // engineConfigForIsolation 模拟 configureSession 里会改 ToolEnv 的那一段

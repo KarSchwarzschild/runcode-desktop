@@ -143,16 +143,9 @@ func (a *App) CancelVaultEnv(id string) error {
 
 func (a *App) lookupVaultView(nameOrURL string) (protocol.VaultEntryView, error) {
 	cfg := loadRawConfig()
-	idx := findVaultByNameCI(cfg.VaultEntries, nameOrURL, "")
-	if idx < 0 {
-		want := strings.TrimRight(strings.TrimSpace(nameOrURL), "/")
-		for i, e := range cfg.VaultEntries {
-			u := strings.TrimRight(vaultEntryURL(e), "/")
-			if strings.EqualFold(u, want) || strings.Contains(strings.ToLower(u), strings.ToLower(want)) {
-				idx = i
-				break
-			}
-		}
+	idx, err := findVaultByEndpoint(cfg.VaultEntries, nameOrURL)
+	if err != nil {
+		return protocol.VaultEntryView{}, err
 	}
 	if idx < 0 {
 		return protocol.VaultEntryView{}, errVaultEnvMissing

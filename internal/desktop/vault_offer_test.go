@@ -23,7 +23,7 @@ func TestOfferVaultSaveRejectsSecretNotInUserText(t *testing.T) {
 	}
 }
 
-func TestOfferVaultSaveAcceptsRawTextAfterRedaction(t *testing.T) {
+func TestOfferVaultSaveRecognizesExactExistingCredential(t *testing.T) {
 	isolateConfigDir(t)
 	if _, ok := protectSecret("probe"); !ok {
 		t.Skip("本机无法 protectSecret")
@@ -35,13 +35,78 @@ func TestOfferVaultSaveAcceptsRawTextAfterRedaction(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := vaultOfferer{app: app}.OfferVaultSave(context.Background(), "", vaulttool.Offer{
-		Name: "OTHER", URL: "http://x", Secret: vaultTestSecret,
+		Name: "OTHER", URL: "EXISTING", Secret: vaultTestSecret,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(out, "EXISTING") {
 		t.Fatalf("expected already-saved message, got %q", out)
+	}
+}
+
+func TestOfferVaultSaveAllowsSameSecretForDifferentLogin(t *testing.T) {
+	isolateConfigDir(t)
+	if _, ok := protectSecret("probe"); !ok {
+		t.Skip("本机无法 protectSecret")
+	}
+	app := New(&recordingSink{})
+	if _, err := app.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+		Name: "LOGIN_ALICE", URL: "http://shared.test:8765/", Username: "alice", Value: vaultTestSecret,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app.mu.Lock()
+	app.sessions["s_same_secret"] = &sessionEntry{
+		id:              "s_same_secret",
+		lastUserTextRaw: "same password " + vaultTestSecret,
+	}
+	app.focused = "s_same_secret"
+	app.mu.Unlock()
+
+	reqC := make(chan string, 1)
+	app.vaultOffer = newVaultOfferBroker(func(name string, payload any) {
+		if name == protocol.EventVaultOfferRequest {
+			reqC <- payload.(protocol.VaultOfferRequest).ID
+		}
+	})
+	type result struct {
+		out string
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		out, err := vaultOfferer{app: app}.OfferVaultSave(context.Background(), "s_same_secret", vaulttool.Offer{
+			Name: "LOGIN_BOB", URL: "http://shared.test:8765/", Username: "bob", Secret: vaultTestSecret,
+		})
+		done <- result{out: out, err: err}
+	}()
+
+	var reqID string
+	select {
+	case reqID = <-reqC:
+	case got := <-done:
+		t.Fatalf("offer returned before confirmation: out=%q err=%v", got.out, got.err)
+	case <-time.After(2 * time.Second):
+		t.Fatal("no offer request emitted")
+	}
+	if err := app.AnswerVaultOffer(protocol.AnswerVaultOfferRequest{
+		ID: reqID, Name: "LOGIN_BOB", URL: "http://shared.test:8765/", Username: "bob",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+
+	list := app.ListVaultEntries()
+	if len(list.Entries) != 2 {
+		t.Fatalf("same secret should be reusable across logins, got %+v", list.Entries)
+	}
+	redacted := app.redactVaultSecretsInText("use " + vaultTestSecret)
+	if !strings.Contains(redacted, "LOGIN_ALICE") || !strings.Contains(redacted, "LOGIN_BOB") {
+		t.Fatalf("ambiguous secret marker should name both entries, got %q", redacted)
 	}
 }
 

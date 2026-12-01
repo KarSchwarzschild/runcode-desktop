@@ -146,24 +146,14 @@ func (v vaultCollector) CollectVaultSecret(ctx context.Context, sessionID string
 	if envKey == "" {
 		envKey = draft.EnvKey
 	}
-	list, err := a.SaveVaultEntry(protocol.SaveVaultEntryRequest{
+	_, saved, _, err := a.saveVaultEntry(protocol.SaveVaultEntryRequest{
 		Name: strings.TrimSpace(ans.name), URL: url, Username: username,
 		Notes: notes, EnvKey: envKey, Value: ans.password,
 	})
 	if err != nil {
 		return "", err
 	}
-	name, id, env := "", "", envKey
-	for _, e := range list.Entries {
-		if strings.EqualFold(e.URL, url) && e.Username == username {
-			name, id, env = e.Name, e.ID, effectiveVaultEnvKey(e)
-			break
-		}
-	}
-	if name == "" && len(list.Entries) > 0 {
-		e := list.Entries[len(list.Entries)-1]
-		name, id, env = e.Name, e.ID, effectiveVaultEnvKey(e)
-	}
+	name, id, env := saved.Name, saved.ID, effectiveVaultEnvKey(saved)
 	injectNote := ""
 	if vaultAutoLoginEnabled(loadRawConfig()) {
 		if gerr := a.grantVaultEnv(sessionID, name); gerr != nil {

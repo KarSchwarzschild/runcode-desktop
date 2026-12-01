@@ -55,11 +55,11 @@ func (a *App) redactVaultSecretsInText(text string) string {
 		return text
 	}
 	cfg := loadRawConfig()
-	type pair struct {
-		name  string
+	type secretNames struct {
 		value string
+		names []string
 	}
-	var pairs []pair
+	bySecret := map[string]map[string]struct{}{}
 	for _, e := range cfg.VaultEntries {
 		if e.ValueProtected == "" || e.Name == "" {
 			continue
@@ -68,20 +68,37 @@ func (a *App) redactVaultSecretsInText(text string) string {
 		if !ok || plain == "" {
 			continue
 		}
-		pairs = append(pairs, pair{name: e.Name, value: plain})
+		if bySecret[plain] == nil {
+			bySecret[plain] = map[string]struct{}{}
+		}
+		bySecret[plain][e.Name] = struct{}{}
 	}
-	if len(pairs) == 0 {
+	if len(bySecret) == 0 {
 		return text
+	}
+	pairs := make([]secretNames, 0, len(bySecret))
+	for value, nameSet := range bySecret {
+		names := make([]string, 0, len(nameSet))
+		for name := range nameSet {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		pairs = append(pairs, secretNames{value: value, names: names})
 	}
 	// Longer secrets first to avoid partial overlaps.
 	sort.Slice(pairs, func(i, j int) bool { return len(pairs[i].value) > len(pairs[j].value) })
-	out := text
+	replacements := make([]string, 0, len(pairs)*2)
 	for _, p := range pairs {
-		if !strings.Contains(out, p.value) {
-			continue
-		}
-		marker := "【本机凭据：" + p.name + "】"
-		out = strings.ReplaceAll(out, p.value, marker)
+		replacements = append(replacements, p.value, vaultRedactionMarker(p.names))
 	}
-	return out
+	return strings.NewReplacer(replacements...).Replace(text)
+}
+
+func vaultRedactionMarker(names []string) string {
+	names = append([]string(nil), names...)
+	sort.Strings(names)
+	if len(names) == 0 {
+		return "【本机凭据】"
+	}
+	return "【本机凭据：" + strings.Join(names, " / ") + "】"
 }

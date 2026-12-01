@@ -3,6 +3,8 @@ package desktop
 import (
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -261,6 +263,82 @@ func findVaultByNameCI(entries []vaultEntry, name string, skipID string) int {
 	return -1
 }
 
+type vaultEndpoint struct {
+	scheme    string
+	hostPort  string
+	path      string
+	hasScheme bool
+}
+
+func normalizeVaultEndpoint(raw string) (vaultEndpoint, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return vaultEndpoint{}, false
+	}
+	hasScheme := strings.Contains(raw, "://")
+	candidate := raw
+	if !hasScheme {
+		candidate = "http://" + raw
+	}
+	u, err := url.Parse(candidate)
+	if err != nil || u.Hostname() == "" {
+		return vaultEndpoint{}, false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	host := strings.ToLower(u.Hostname())
+	port := u.Port()
+	if port == "" {
+		switch scheme {
+		case "http":
+			port = "80"
+		case "https":
+			port = "443"
+		}
+	}
+	hostPort := host
+	if port != "" {
+		hostPort = net.JoinHostPort(host, port)
+	}
+	return vaultEndpoint{
+		scheme:    scheme,
+		hostPort:  hostPort,
+		path:      strings.TrimRight(u.EscapedPath(), "/"),
+		hasScheme: hasScheme,
+	}, true
+}
+
+func vaultEndpointMatches(want, got vaultEndpoint) bool {
+	if want.hostPort != got.hostPort || want.path != got.path {
+		return false
+	}
+	return !want.hasScheme || want.scheme == got.scheme
+}
+
+func findVaultByEndpoint(entries []vaultEntry, raw string) (int, error) {
+	if idx := findVaultByNameCI(entries, strings.TrimSpace(raw), ""); idx >= 0 {
+		return idx, nil
+	}
+	want, ok := normalizeVaultEndpoint(raw)
+	if !ok {
+		return -1, nil
+	}
+	matches := make([]int, 0, 2)
+	for i, e := range entries {
+		got, ok := normalizeVaultEndpoint(vaultEntryURL(e))
+		if ok && vaultEndpointMatches(want, got) {
+			matches = append(matches, i)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return -1, nil
+	case 1:
+		return matches[0], nil
+	default:
+		return -1, errors.New("保险箱中有多个凭据匹配该地址，请使用名称或完整 URL")
+	}
+}
+
 // ListVaultEntries 返回保险箱元数据列表（无明文、无密文）。
 func (a *App) ListVaultEntries() protocol.VaultList {
 	return projectVaultList(loadRawConfig().VaultEntries)
@@ -302,6 +380,11 @@ func (a *App) SetVaultAutoLogin(req protocol.SetVaultAutoLoginRequest) (protocol
 
 // SaveVaultEntry 新建或更新一条保险箱记录，返回最新列表。
 func (a *App) SaveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.VaultList, error) {
+	list, _, _, err := a.saveVaultEntry(req)
+	return list, err
+}
+
+func (a *App) saveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.VaultList, protocol.VaultEntryView, bool, error) {
 	req.ID = strings.TrimSpace(req.ID)
 	req.Name = strings.TrimSpace(req.Name)
 	req.URL = strings.TrimSpace(req.URL)
@@ -316,22 +399,24 @@ func (a *App) SaveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.Vault
 	}
 	url, err := normalizeVaultURL(req.URL)
 	if err != nil {
-		return protocol.VaultList{}, wireError(err)
+		return protocol.VaultList{}, protocol.VaultEntryView{}, false, wireError(err)
 	}
 	notes, err = normalizeVaultNotes(notes)
 	if err != nil {
-		return protocol.VaultList{}, wireError(err)
+		return protocol.VaultList{}, protocol.VaultEntryView{}, false, wireError(err)
 	}
 	username, err := normalizeVaultUsername(req.Username)
 	if err != nil {
-		return protocol.VaultList{}, wireError(err)
+		return protocol.VaultList{}, protocol.VaultEntryView{}, false, wireError(err)
 	}
 	envKey, err := normalizeVaultEnvKey(req.EnvKey)
 	if err != nil {
-		return protocol.VaultList{}, wireError(err)
+		return protocol.VaultList{}, protocol.VaultEntryView{}, false, wireError(err)
 	}
 
 	var list protocol.VaultList
+	var saved protocol.VaultEntryView
+	var updated bool
 	err = updateRawConfig(func(cfg *desktopConfig) error {
 		idx := -1
 		if req.ID != "" {
@@ -409,16 +494,18 @@ func (a *App) SaveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.Vault
 		entry.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		if idx >= 0 {
 			cfg.VaultEntries[idx] = entry
+			updated = true
 		} else {
 			cfg.VaultEntries = append(cfg.VaultEntries, entry)
 		}
 		list = projectVaultList(cfg.VaultEntries)
+		saved = vaultEntryView(entry)
 		return nil
 	})
 	if err != nil {
-		return protocol.VaultList{}, wireError(err)
+		return protocol.VaultList{}, protocol.VaultEntryView{}, false, wireError(err)
 	}
-	return list, nil
+	return list, saved, updated, nil
 }
 
 // DeleteVaultEntry 按 id 删除一条。
