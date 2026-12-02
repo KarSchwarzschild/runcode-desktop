@@ -128,13 +128,30 @@ func (a *App) lookupVaultView(nameOrURL string) (protocol.VaultEntryView, error)
 	return vaultEntryView(cfg.VaultEntries[idx]), nil
 }
 
+func (a *App) loadVaultPlaintext(name string) (plain string, err error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return "", errVaultEnvMissing
+	}
+	cfg := loadRawConfig()
+	idx := findVaultByNameCI(cfg.VaultEntries, name, "")
+	if idx < 0 {
+		return "", errVaultEnvMissing
+	}
+	plain, ok := unprotectSecret(cfg.VaultEntries[idx].ValueProtected)
+	if !ok || plain == "" {
+		return "", errVaultEnvMissing
+	}
+	return plain, nil
+}
+
 // grantVaultEnv decrypts entry name into the session's live ToolEnv map (in-place).
 func (a *App) grantVaultEnv(sessionID, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return errVaultEnvMissing
 	}
-	plain, _, err := a.loadVaultPlaintext(name)
+	plain, err := a.loadVaultPlaintext(name)
 	if err != nil {
 		return err
 	}

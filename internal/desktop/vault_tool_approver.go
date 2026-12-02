@@ -15,7 +15,7 @@ type vaultToolApprover struct {
 
 func (v vaultToolApprover) Prompt(ctx context.Context, req permissions.ApprovalRequest) (permissions.ApprovalResponse, error) {
 	switch req.Summary.ToolName {
-	case vaulttool.Name, vaulttool.CollectName, vaulttool.UseClipboard, vaulttool.UseEnv:
+	case vaulttool.Name, vaulttool.UseEnv:
 		return permissions.ApprovalResponse{
 			Effect: permissions.EffectAllow,
 			Scope:  permissions.ApprovalScopeOnce,

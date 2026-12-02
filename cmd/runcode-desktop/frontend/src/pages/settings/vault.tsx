@@ -1,6 +1,5 @@
 // 密码保险箱：本机加密凭据，服务 Bash 访问服务器。
-// 收密：offer_vault_save / collect_vault_secret；用密：use_vault_env（主）/ 剪贴板（辅）。
-// 「保存后自动注入」：保存成功后自动注入本会话 Bash 环境变量。
+// 收密：offer_vault_save；用密：use_vault_env。「保存后自动注入」可选。
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BTN, BTN_DANGER, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'
@@ -13,8 +12,7 @@ import {
   getVaultSettings,
   listVaultEntries,
   saveVaultEntry,
-  setVaultAutoLogin,
-  setVaultOfferSave,
+  saveVaultSettings,
   type VaultEntryView,
   type VaultSettingsView,
 } from '@/core/bridge'
@@ -130,23 +128,11 @@ export function VaultSection() {
     }
   }
 
-  const toggleOffer = async (next: boolean) => {
+  const persistSettings = async (next: { offerSave: boolean; autoLogin: boolean }) => {
     setBusy(true)
     setError('')
     try {
-      setSettings(await setVaultOfferSave({ offerSave: next }))
-    } catch (e) {
-      setError(errText(e))
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const toggleAutoLogin = async (next: boolean) => {
-    setBusy(true)
-    setError('')
-    try {
-      setSettings(await setVaultAutoLogin({ autoLogin: next }))
+      setSettings(await saveVaultSettings(next))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -240,7 +226,12 @@ export function VaultSection() {
             </span>
             <Toggle
               on={settings?.offerSave ?? true}
-              onChange={(v) => void toggleOffer(v)}
+              onChange={(v) =>
+                void persistSettings({
+                  offerSave: v,
+                  autoLogin: settings?.autoLogin ?? false,
+                })
+              }
               disabled={busy || !settings}
             />
           </label>
@@ -253,7 +244,12 @@ export function VaultSection() {
             </span>
             <Toggle
               on={settings?.autoLogin ?? false}
-              onChange={(v) => void toggleAutoLogin(v)}
+              onChange={(v) =>
+                void persistSettings({
+                  offerSave: settings?.offerSave ?? true,
+                  autoLogin: v,
+                })
+              }
               disabled={busy || !settings}
             />
           </label>

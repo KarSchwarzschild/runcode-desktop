@@ -1,5 +1,5 @@
 // 密码保险箱详情：URL + 用户名 + 密码 + 备注；无站点图标；标签列固定宽，输入框左缘对齐。
-// 产品约束：已存密码不允许预览（无眼睛图标、不调 PeekVaultSecret）。
+// 已存密码不支持预览；编辑时留空表示保留原值。
 import { type ReactNode } from 'react'
 import { BTN, BTN_DANGER, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'

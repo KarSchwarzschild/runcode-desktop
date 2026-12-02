@@ -12,18 +12,12 @@ func (a *App) vaultSystemPrompt() string {
 	var b strings.Builder
 	b.WriteString("## Local password vault (Bash server access)\n")
 	b.WriteString("Credentials are for scripts that log into servers via Bash env vars.\n")
-	b.WriteString("- If the user pasted a password in chat: call `")
+	b.WriteString("- Save with `")
 	b.WriteString(vaulttool.Name)
-	b.WriteString("` **once** with `url`, `username`, and `secret` (password only).\n")
-	b.WriteString("- If a script needs a password but chat has none: call `")
-	b.WriteString(vaulttool.CollectName)
-	b.WriteString("` with `url` (and optional username). Never put the password in tool args.\n")
-	b.WriteString("- To inject into this session's Bash environment: call `")
+	b.WriteString("`: if chat has a password, pass `url`/`username`/`secret` once; if not, omit `secret` and pass `url` so the dialog collects it.\n")
+	b.WriteString("- Inject into this session's Bash environment with `")
 	b.WriteString(vaulttool.UseEnv)
-	b.WriteString("` with `name` or `url` (user confirms). Then scripts read `$ENV_KEY`.\n")
-	b.WriteString("- Fallback paste: `")
-	b.WriteString(vaulttool.UseClipboard)
-	b.WriteString("` copies to the OS clipboard after confirm.\n")
+	b.WriteString("` (`name` or `url`, user confirms). Scripts then read `$ENV_KEY`.\n")
 	b.WriteString("Never save username as `secret`. After save, refer to 【本机凭据：NAME】 and do not repeat plaintext.\n")
 	names := a.vaultEntryNames()
 	if len(names) == 0 {
@@ -85,7 +79,6 @@ func (a *App) redactVaultSecretsInText(text string) string {
 		sort.Strings(names)
 		pairs = append(pairs, secretNames{value: value, names: names})
 	}
-	// Longer secrets first to avoid partial overlaps.
 	sort.Slice(pairs, func(i, j int) bool { return len(pairs[i].value) > len(pairs[j].value) })
 	replacements := make([]string, 0, len(pairs)*2)
 	for _, p := range pairs {

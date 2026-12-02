@@ -1,9 +1,11 @@
-// Package vaulttool implements offer_vault_save：模型判断用户消息含凭据后，
-// 提议写入本机保险箱。真正落盘前必须经宿主弹窗由用户确认。
+// Package vaulttool implements offer_vault_save：把登录凭据写入本机保险箱。
 //
-// 一次调用保存一条登录凭据（url + username + password），不要把用户名和密码拆成两次。
-// 不是 Composer 发送前启发式门闩；不是引擎 AskUser（答复会进历史）。
-// 工具结果只含元数据，不含明文。注入走 use_vault_env / 保存后自动注入，不在本工具内完成。
+// 两种入口同一工具：
+//   - 对话里已有密码：传 secret（须为近期用户原文片段）+ url/username；
+//   - 对话里没有密码：省略 secret，只传 url（与可选 username），由弹窗收密。
+//
+// 真正落盘前必须经宿主弹窗由用户确认。工具结果只含元数据，不含明文。
+// 注入走 use_vault_env / 保存后自动注入，不在本工具内完成。
 package vaulttool
 
 import (
@@ -25,10 +27,12 @@ type Offer struct {
 	URL      string
 	Username string
 	Notes    string
-	Secret   string
+	EnvKey   string
+	Reason   string
+	Secret   string // empty → UI collects password
 }
 
-// Offerer is the desktop side: validate against recent user text, prompt the user, save.
+// Offerer is the desktop side: validate, prompt the user, save.
 type Offerer interface {
 	// OfferVaultSave blocks until the user accepts/rejects/times out, then persists on accept.
 	// Returns a model-facing summary with no secret plaintext.
@@ -40,7 +44,8 @@ type input struct {
 	URL      string `json:"url"`
 	Username string `json:"username"`
 	Notes    string `json:"notes"`
-	Label    string `json:"label"` // 兼容旧客户端/模型
+	EnvKey   string `json:"envKey"`
+	Reason   string `json:"reason"`
 	Secret   string `json:"secret"`
 }
 
@@ -57,19 +62,15 @@ func (Tool) InputPresentation() tool.InputPresentation {
 }
 
 func (Tool) Description() string {
-	return `Propose saving one login credential from the user's recent messages into the local password vault.
+	return `Propose saving one login credential into the local password vault (user confirms in-app).
 
-Use a SINGLE call for a site login: url + username + secret(password). Do NOT call this twice to save username and password separately. Do NOT put the username into secret.
+One call = one site login (url + username + password). Do NOT split username and password across two calls. Do NOT put the username into secret.
 
-Call when the user pasted a password / API key (and optional site + username) and long-term storage would help. The user confirms in the app dialog; you never receive the password back in the tool result.
+Two modes:
+- Chat already contains the password: pass secret as the exact substring from a recent user message, plus url/username when known.
+- Chat has no password: omit secret, pass url (required). The app dialog collects the password; never put it in tool args.
 
-Rules:
-- secret MUST be the password/key exact substring from a recent user message (never the username).
-- url SHOULD be the site or server (e.g. http://127.0.0.1:8765/). If omitted, host may be inferred from notes.
-- username is the login name when known (plain metadata, not secret).
-- name is optional internal id; if omitted the host derives one from url.
-- After success, refer to 【本机凭据：NAME】 and do not repeat plaintext.
-- Saving alone does not inject unless the user enabled auto-inject; otherwise call use_vault_env.`
+After success, refer to 【本机凭据：NAME】 and do not repeat plaintext. Saving alone does not inject unless the user enabled auto-inject; otherwise call use_vault_env.`
 }
 
 func (Tool) InputSchema() tool.Schema {
@@ -78,7 +79,7 @@ func (Tool) InputSchema() tool.Schema {
 		Properties: map[string]tool.Schema{
 			"url": {
 				Type:        tool.SchemaTypeString,
-				Description: `Website or server, e.g. "http://127.0.0.1:8765/".`,
+				Description: `Website or server, e.g. "http://127.0.0.1:8765/". Required when secret is omitted.`,
 			},
 			"username": {
 				Type:        tool.SchemaTypeString,
@@ -86,22 +87,25 @@ func (Tool) InputSchema() tool.Schema {
 			},
 			"secret": {
 				Type:        tool.SchemaTypeString,
-				Description: "Exact password/key text from a recent user message (never the username).",
+				Description: "Exact password/key from a recent user message. Omit when the user must type it in the dialog.",
 			},
 			"notes": {
 				Type:        tool.SchemaTypeString,
 				Description: "Optional local note.",
 			},
+			"envKey": {
+				Type:        tool.SchemaTypeString,
+				Description: `Optional Bash env var name, e.g. "SSH_PASSWORD".`,
+			},
+			"reason": {
+				Type:        tool.SchemaTypeString,
+				Description: "Short reason shown when the dialog must collect a password.",
+			},
 			"name": {
 				Type:        tool.SchemaTypeString,
-				Description: `Optional internal id, e.g. "SITE_LOGIN". Prefer omitting and letting the host derive from url.`,
-			},
-			"label": {
-				Type:        tool.SchemaTypeString,
-				Description: "Deprecated alias for notes.",
+				Description: `Optional internal id. Prefer omitting and letting the host derive from url.`,
 			},
 		},
-		Required:             []string{"secret"},
 		AdditionalProperties: false,
 	}
 }
@@ -111,17 +115,10 @@ func (Tool) IsConcurrencySafe() bool { return false }
 func (t Tool) Run(ctx context.Context, raw json.RawMessage, tc *tool.Context, _ chan<- tool.Event) (tool.Result, error) {
 	in, err := parse(raw)
 	if err != nil {
-		// Soft error so the model sees the coaching text (e.g. don't split username/password).
-		return tool.Result{
-			IsError: true,
-			Content: []tool.ResultContent{{Type: tool.ResultContentTypeText, Text: err.Error()}},
-		}, nil
+		return softErr(err.Error())
 	}
 	if t.offer == nil {
-		return tool.Result{
-			IsError: true,
-			Content: []tool.ResultContent{{Type: tool.ResultContentTypeText, Text: "本机会话未启用密码保险箱提议工具"}},
-		}, nil
+		return softErr("本机会话未启用密码保险箱提议工具")
 	}
 	sessionID := ""
 	if tc != nil {
@@ -129,10 +126,7 @@ func (t Tool) Run(ctx context.Context, raw json.RawMessage, tc *tool.Context, _ 
 	}
 	out, err := t.offer.OfferVaultSave(ctx, sessionID, in)
 	if err != nil {
-		return tool.Result{
-			IsError: true,
-			Content: []tool.ResultContent{{Type: tool.ResultContentTypeText, Text: err.Error()}},
-		}, nil
+		return softErr(err.Error())
 	}
 	return tool.Result{Content: []tool.ResultContent{{Type: tool.ResultContentTypeText, Text: out}}}, nil
 }
@@ -142,19 +136,20 @@ func parse(raw json.RawMessage) (Offer, error) {
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return Offer{}, fmt.Errorf("invalid offer_vault_save input: %w", err)
 	}
-	notes := strings.TrimSpace(in.Notes)
-	if notes == "" {
-		notes = strings.TrimSpace(in.Label)
-	}
 	o := Offer{
 		Name:     strings.TrimSpace(in.Name),
 		URL:      strings.TrimSpace(in.URL),
 		Username: strings.TrimSpace(in.Username),
-		Notes:    notes,
+		Notes:    strings.TrimSpace(in.Notes),
+		EnvKey:   strings.TrimSpace(in.EnvKey),
+		Reason:   strings.TrimSpace(in.Reason),
 		Secret:   in.Secret, // do not trim
 	}
 	if o.Secret == "" {
-		return Offer{}, errors.New("secret（密码）必填")
+		if o.URL == "" {
+			return Offer{}, errors.New("缺密收密时 url 必填；若对话已有密码请传 secret")
+		}
+		return o, nil
 	}
 	if secretLooksLikeUsername(o) {
 		return Offer{}, errors.New("secret 必须是密码，不能是用户名；请把登录名放在 username，并与 url、secret 一次提交")
@@ -168,11 +163,17 @@ func parse(raw json.RawMessage) (Offer, error) {
 	return o, nil
 }
 
+func softErr(msg string) (tool.Result, error) {
+	return tool.Result{
+		IsError: true,
+		Content: []tool.ResultContent{{Type: tool.ResultContentTypeText, Text: msg}},
+	}, nil
+}
+
 func secretLooksLikeUsername(o Offer) bool {
 	if o.Username != "" && o.Secret == o.Username {
 		return true
 	}
-	// 模型常把 name=TESTUSER、secret=testuser 当成「存用户名」
 	if o.Name != "" && strings.EqualFold(o.Secret, o.Name) && !looksLikeSecretName(o.Name) {
 		return true
 	}
@@ -204,7 +205,6 @@ func looksLikeUsernameOnlyOffer(o Offer) bool {
 		strings.Contains(blob, "password") ||
 		strings.Contains(blob, "passwd") ||
 		looksLikeSecretName(o.Name)
-	// 标注为「用户名」且未标密码，且未单独给 username 字段 → 当作误拆
 	if hasUserHint && !hasPassHint && o.Username == "" {
 		return true
 	}

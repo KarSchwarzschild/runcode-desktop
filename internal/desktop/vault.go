@@ -416,23 +416,12 @@ func (a *App) GetVaultSettings() protocol.VaultSettingsView {
 	}
 }
 
-// SetVaultOfferSave 写入「提示保存密码和密钥」开关。
-func (a *App) SetVaultOfferSave(req protocol.SetVaultOfferSaveRequest) (protocol.VaultSettingsView, error) {
-	v := req.OfferSave
+// SaveVaultSettings 一次写入「提示保存」与「保存后自动注入」开关。
+func (a *App) SaveVaultSettings(req protocol.SaveVaultSettingsRequest) (protocol.VaultSettingsView, error) {
+	offer, auto := req.OfferSave, req.AutoLogin
 	if err := updateRawConfig(func(cfg *desktopConfig) error {
-		cfg.VaultOfferSave = &v
-		return nil
-	}); err != nil {
-		return protocol.VaultSettingsView{}, wireError(fmt.Errorf("保存保险箱设置失败: %w", err))
-	}
-	return a.GetVaultSettings(), nil
-}
-
-// SetVaultAutoLogin 写入「保存后自动注入本会话」：保存后是否自动注入本会话 Bash env。
-func (a *App) SetVaultAutoLogin(req protocol.SetVaultAutoLoginRequest) (protocol.VaultSettingsView, error) {
-	v := req.AutoLogin
-	if err := updateRawConfig(func(cfg *desktopConfig) error {
-		cfg.VaultAutoLogin = &v
+		cfg.VaultOfferSave = &offer
+		cfg.VaultAutoLogin = &auto
 		return nil
 	}); err != nil {
 		return protocol.VaultSettingsView{}, wireError(fmt.Errorf("保存保险箱设置失败: %w", err))
@@ -452,9 +441,6 @@ func (a *App) saveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.Vault
 	req.URL = strings.TrimSpace(req.URL)
 	req.Username = strings.TrimSpace(req.Username)
 	notes := strings.TrimSpace(req.Notes)
-	if notes == "" {
-		notes = strings.TrimSpace(req.Label)
-	}
 	// 工具路径可能只给 name：无 URL 时用 name 展示。
 	if req.URL == "" && req.Name != "" {
 		req.URL = req.Name

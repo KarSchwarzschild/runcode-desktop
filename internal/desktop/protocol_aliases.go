@@ -130,16 +130,13 @@ type (
 	VaultSettingsView        = protocol.VaultSettingsView
 	SaveVaultEntryRequest    = protocol.SaveVaultEntryRequest
 	DeleteVaultEntryRequest  = protocol.DeleteVaultEntryRequest
-	SetVaultOfferSaveRequest  = protocol.SetVaultOfferSaveRequest
-	SetVaultAutoLoginRequest  = protocol.SetVaultAutoLoginRequest
-	PeekVaultSecretRequest    = protocol.PeekVaultSecretRequest
-	PeekVaultSecretResult     = protocol.PeekVaultSecretResult
-	VaultOfferRequest         = protocol.VaultOfferRequest
-	VaultOfferDone          = protocol.VaultOfferDone
-	AnswerVaultOfferRequest = protocol.AnswerVaultOfferRequest
-	VaultUseRequest         = protocol.VaultUseRequest
-	VaultUseDone            = protocol.VaultUseDone
-	SecretStorage           = protocol.SecretStorage
+	SaveVaultSettingsRequest = protocol.SaveVaultSettingsRequest
+	VaultOfferRequest        = protocol.VaultOfferRequest
+	VaultOfferDone           = protocol.VaultOfferDone
+	AnswerVaultOfferRequest  = protocol.AnswerVaultOfferRequest
+	VaultEnvRequest          = protocol.VaultEnvRequest
+	VaultEnvDone             = protocol.VaultEnvDone
+	SecretStorage            = protocol.SecretStorage
 
 	// ChatGPT(Codex)登录。
 	CodexDeviceCode = protocol.CodexDeviceCode

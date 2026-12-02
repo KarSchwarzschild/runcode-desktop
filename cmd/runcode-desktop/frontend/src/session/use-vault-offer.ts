@@ -1,14 +1,10 @@
-// 模型 offer_vault_save 触发的确认队列（与 askpass 同形）。
+// 模型 offer_vault_save 触发的确认队列（含缺密收密）。
 import { useCallback } from 'react'
 import { answerVaultOffer, cancelVaultOffer, errText, type VaultOfferRequest } from '@/core/bridge'
 import { useVaultQueue } from './use-vault-queue'
+import type { VaultOfferAcceptFields } from '@/shell/vault-tool-offer-modal'
 
-export interface VaultOfferAcceptFields {
-  url: string
-  username: string
-  notes: string
-  name?: string
-}
+export type { VaultOfferAcceptFields }
 
 export interface VaultOfferController {
   current: VaultOfferRequest | null
@@ -30,7 +26,9 @@ export function useVaultOffer(onError?: (message: string) => void): VaultOfferCo
       url: fields.url,
       username: fields.username,
       notes: fields.notes,
+      envKey: fields.envKey,
       name: fields.name,
+      password: fields.password,
     })
       .then(() => drop(id))
       .catch((e) => {

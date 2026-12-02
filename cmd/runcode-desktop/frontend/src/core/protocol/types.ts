@@ -34,14 +34,10 @@ export const Events = {
   TurnError: 'turn:error',
   TurnQueued: 'turn:queued',
   Update: 'update:status',
-  VaultCollectDone: 'vault:collect_done',
-  VaultCollectRequest: 'vault:collect_request',
   VaultEnvDone: 'vault:env_done',
   VaultEnvRequest: 'vault:env_request',
   VaultOfferDone: 'vault:offer_done',
   VaultOfferRequest: 'vault:offer_request',
-  VaultUseDone: 'vault:use_done',
-  VaultUseRequest: 'vault:use_request',
   Warning: 'warning',
 } as const;
 
@@ -198,25 +194,15 @@ export interface AgentSaveRequest {
   scope: string;
 }
 
-// Mirrors protocol.AnswerVaultCollectRequest. AnswerVaultCollectRequest 用户确认收密；Password 仅用于本次写入，不落事件日志。
-export interface AnswerVaultCollectRequest {
-  id: string;
-  url: string;
-  username?: string;
-  notes?: string;
-  envKey?: string;
-  name?: string;
-  password: string;
-}
-
-// Mirrors protocol.AnswerVaultOfferRequest. AnswerVaultOfferRequest 用户确认保存时带回的可编辑字段（密码明文仍以服务端 pending 为准）。
+// Mirrors protocol.AnswerVaultOfferRequest. AnswerVaultOfferRequest 用户确认保存时带回的可编辑字段。 Password 仅在 NeedsPassword 时必填；对话已捕获的密码仍以服务端 pending 为准，不经本字段回传。
 export interface AnswerVaultOfferRequest {
   id: string;
   name?: string;
   url: string;
   username?: string;
   notes?: string;
-  label?: string;
+  envKey?: string;
+  password?: string;
 }
 
 // Mirrors protocol.ApprovalSummary. ApprovalSummary is the display-oriented classification of an action awaiting approval.
@@ -583,16 +569,6 @@ export interface PassportTenant {
   parentId?: string;
 }
 
-// Mirrors protocol.PeekVaultSecretRequest. PeekVaultSecretRequest 用户在设置详情中主动窥视已存密码。
-export interface PeekVaultSecretRequest {
-  id: string;
-}
-
-// Mirrors protocol.PeekVaultSecretResult. PeekVaultSecretResult 仅含一次窥视明文；不得进入列表或日志。
-export interface PeekVaultSecretResult {
-  value: string;
-}
-
 // Mirrors protocol.PermissionRequest. PermissionRequest asks the user to approve or deny one pending action.
 export interface PermissionRequest {
   inputPreview?: string;
@@ -908,8 +884,13 @@ export interface SaveVaultEntryRequest {
   username?: string;
   notes?: string;
   envKey?: string;
-  label?: string;
   value?: string;
+}
+
+// Mirrors protocol.SaveVaultSettingsRequest. SaveVaultSettingsRequest 一次写入保险箱设置开关。
+export interface SaveVaultSettingsRequest {
+  offerSave: boolean;
+  autoLogin: boolean;
 }
 
 // Mirrors protocol.SaveVisionSettingsRequest. SaveVisionSettingsRequest changes only the default destination, not a stale snapshot of the catalog or credentials.
@@ -959,16 +940,6 @@ export interface SessionSummary {
 export interface SetPlatformImageCapabilityRequest {
   model: ModelReference;
   supportsImages?: boolean;
-}
-
-// Mirrors protocol.SetVaultAutoLoginRequest. SetVaultAutoLoginRequest 写入「保存后自动注入本会话」：保存后是否自动注入本会话 Bash env。
-export interface SetVaultAutoLoginRequest {
-  autoLogin: boolean;
-}
-
-// Mirrors protocol.SetVaultOfferSaveRequest. SetVaultOfferSaveRequest 写入「提示保存密码和密钥」开关。
-export interface SetVaultOfferSaveRequest {
-  offerSave: boolean;
 }
 
 // Mirrors protocol.SettingsView. SettingsView 是脱敏只读视图，不包含凭据或存储记录。
@@ -1164,23 +1135,6 @@ export interface UpdateInfo {
   installHint: string;
 }
 
-// Mirrors protocol.VaultCollectDone. VaultCollectDone 撤回一次请求。
-export interface VaultCollectDone {
-  id: string;
-}
-
-// Mirrors protocol.VaultCollectRequest. VaultCollectRequest 发给前端的表单初值（无密码）。
-export interface VaultCollectRequest {
-  id: string;
-  sessionId: string;
-  url: string;
-  username?: string;
-  notes?: string;
-  envKey?: string;
-  reason?: string;
-  autoInject: boolean;
-}
-
 // Mirrors protocol.VaultEntryView. VaultEntryView 是保险箱条目的公开投影。 密文只属于本机配置；列表只返回元数据。从未把 value / valueProtected 放进本结构。 无 URL 时 Url 填 Name（展示用），Name 仍供脱敏标记与工具引用。
 export interface VaultEntryView {
   id: string;
@@ -1219,7 +1173,7 @@ export interface VaultOfferDone {
   id: string;
 }
 
-// Mirrors protocol.VaultOfferRequest. VaultOfferRequest 发给前端的确认载荷（对齐设置页详情字段）。
+// Mirrors protocol.VaultOfferRequest. VaultOfferRequest 发给前端的确认载荷（从不携带密码明文）。
 export interface VaultOfferRequest {
   id: string;
   sessionId: string;
@@ -1227,9 +1181,10 @@ export interface VaultOfferRequest {
   url: string;
   username?: string;
   notes?: string;
-  label?: string;
+  envKey?: string;
+  reason?: string;
+  needsPassword: boolean;
   autoInject: boolean;
-  secret: string;
 }
 
 // Mirrors protocol.VaultSettingsView. VaultSettingsView 是保险箱设置 Tab 的只读视图（无条目密文）。
@@ -1237,20 +1192,6 @@ export interface VaultSettingsView {
   offerSave: boolean;
   autoLogin: boolean;
   secretStorage: SecretStorage;
-}
-
-// Mirrors protocol.VaultUseDone. VaultUseDone 撤回一次请求。
-export interface VaultUseDone {
-  id: string;
-}
-
-// Mirrors protocol.VaultUseRequest. VaultUseRequest 发给前端的确认载荷（无明文）。
-export interface VaultUseRequest {
-  id: string;
-  sessionId: string;
-  name: string;
-  label?: string;
-  action: string;
 }
 
 // Mirrors protocol.VisionSettings. VisionSettings configures the fixed destination for automatic image analysis.

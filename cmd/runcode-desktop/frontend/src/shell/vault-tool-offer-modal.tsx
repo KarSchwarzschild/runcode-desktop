@@ -1,5 +1,5 @@
-// 模型 offer_vault_save 确认窗：与设置页详情同形（网站/用户名/密码/备注）。
-// 产品约束：密码只显示掩码，无眼睛图标、不可预览明文。
+// 模型 offer_vault_save 确认窗：对话已有密时密码仅掩码占位；缺密时由用户输入。
+// 事件载荷从不携带明文。
 import { useEffect, useState, type ReactNode } from 'react'
 import { BTN, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'
@@ -18,6 +18,15 @@ function FieldRow({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
+export type VaultOfferAcceptFields = {
+  url: string
+  username: string
+  notes: string
+  envKey?: string
+  name?: string
+  password?: string
+}
+
 export function VaultToolOfferModal({
   req,
   remaining = 0,
@@ -26,22 +35,29 @@ export function VaultToolOfferModal({
 }: {
   req: VaultOfferRequest
   remaining?: number
-  onAccept: (fields: { url: string; username: string; notes: string; name?: string }) => void
+  onAccept: (fields: VaultOfferAcceptFields) => void
   onReject: () => void
 }) {
   const [url, setUrl] = useState(req.url || '')
   const [username, setUsername] = useState(req.username || '')
-  const [notes, setNotes] = useState(req.notes || req.label || '')
+  const [notes, setNotes] = useState(req.notes || '')
+  const [envKey, setEnvKey] = useState(req.envKey || '')
+  const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     setUrl(req.url || '')
     setUsername(req.username || '')
-    setNotes(req.notes || req.label || '')
+    setNotes(req.notes || '')
+    setEnvKey(req.envKey || '')
+    setPassword('')
     setBusy(false)
-  }, [req.id, req.url, req.username, req.notes, req.label, req.secret])
+  }, [req.id, req.url, req.username, req.notes, req.envKey, req.needsPassword])
 
-  const canSave = url.trim().length > 0 && !busy
+  const canSave =
+    url.trim().length > 0 &&
+    !busy &&
+    (!req.needsPassword || password.length > 0)
 
   const save = () => {
     if (!canSave) return
@@ -50,7 +66,9 @@ export function VaultToolOfferModal({
       url: url.trim(),
       username: username.trim(),
       notes: notes.trim(),
+      envKey: envKey.trim() || undefined,
       name: req.name,
+      password: req.needsPassword ? password : undefined,
     })
   }
 
@@ -61,9 +79,11 @@ export function VaultToolOfferModal({
           <span className="w-[8px] h-[8px] rounded-[3px] bg-amber" />存入本机保险箱？
         </h3>
         <p className="m-0 text-[12px] text-muted leading-snug">
-          {req.autoInject
-            ? '确认后会注入本会话 Bash 环境，关闭会话后清除；后续发送会尽量用标记替换同一明文。'
-            : '确认后只写入本机保险箱，不注入终端或授权代登录；后续发送会尽量用标记替换同一明文。'}
+          {req.reason?.trim()
+            ? req.reason
+            : req.autoInject
+              ? '确认后会注入本会话 Bash 环境，关闭会话后清除；后续发送会尽量用标记替换同一明文。'
+              : '确认后只写入本机保险箱，不注入终端；后续发送会尽量用标记替换同一明文。'}
         </p>
         {remaining > 0 && (
           <p className="m-0 text-[12px] text-muted">还有 {remaining} 个待确认</p>
@@ -75,7 +95,7 @@ export function VaultToolOfferModal({
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             placeholder="https://example.com 或 host:port"
-            autoFocus
+            autoFocus={!req.needsPassword}
             onKeyDown={(e) => {
               if (isComposingKey(e)) return
               if (e.key === 'Escape') { e.preventDefault(); onReject() }
@@ -93,12 +113,38 @@ export function VaultToolOfferModal({
         </FieldRow>
 
         <FieldRow label="密码">
+          {req.needsPassword ? (
+            <input
+              className={`${FIELD} font-mono`}
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="在此输入密码"
+              autoFocus
+              onKeyDown={(e) => {
+                if (isComposingKey(e)) return
+                if (e.key === 'Enter') { e.preventDefault(); save() }
+                if (e.key === 'Escape') { e.preventDefault(); onReject() }
+              }}
+            />
+          ) : (
+            <input
+              className={`${FIELD} font-mono`}
+              type="password"
+              readOnly
+              value="••••••••"
+              tabIndex={-1}
+              title="已从对话捕获，不会回显明文"
+            />
+          )}
+        </FieldRow>
+
+        <FieldRow label="环境变量">
           <input
             className={`${FIELD} font-mono`}
-            type="password"
-            readOnly
-            value="••••••••"
-            tabIndex={-1}
+            value={envKey}
+            onChange={(e) => setEnvKey(e.target.value)}
+            placeholder="可选，如 SSH_PASSWORD"
           />
         </FieldRow>
 

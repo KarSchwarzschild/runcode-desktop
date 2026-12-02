@@ -172,11 +172,9 @@ type App struct {
 	privGate   *privilegeGate
 	askpass    *askpassBroker
 	askpassSrv atomic.Pointer[askpassServer]
-	// vaultOffer / vaultCollect / vaultUse / vaultEnv：保险箱确认通道。
-	vaultOffer   *vaultOfferBroker
-	vaultCollect *vaultCollectBroker
-	vaultUse     *vaultUseBroker
-	vaultEnv     *vaultEnvBroker
+	// vaultOffer / vaultEnv：保险箱确认通道。
+	vaultOffer *vaultOfferBroker
+	vaultEnv   *vaultEnvBroker
 	// pendingToolEnv：configureSession 拍下的 ToolEnv 引用，Create 成功后挂到 sessionEntry。
 	pendingToolEnv map[string]string
 
@@ -325,8 +323,6 @@ func newWithBuild(sink EventSink, build host.BuildFunc) *App {
 	a.privGate = newPrivilegeGate()
 	a.askpass = newAskpassBroker(func(name string, payload any) { a.sink.Emit(name, payload) }, a.privGate)
 	a.vaultOffer = newVaultOfferBroker(func(name string, payload any) { a.sink.Emit(name, payload) })
-	a.vaultCollect = newVaultCollectBroker(func(name string, payload any) { a.sink.Emit(name, payload) })
-	a.vaultUse = newVaultUseBroker(func(name string, payload any) { a.sink.Emit(name, payload) })
 	a.vaultEnv = newVaultEnvBroker(func(name string, payload any) { a.sink.Emit(name, payload) })
 	return a
 }
@@ -680,10 +676,8 @@ var hostToolClasses = func() map[string]permissions.ToolClass {
 		previewtool.Name:       permissions.ClassReadOnly,
 		officetool.Name:        permissions.ClassReadOnly,
 		runtimetool.Name:       permissions.ClassMutating,
-		vaulttool.Name:         permissions.ClassMutating,
-		vaulttool.CollectName:  permissions.ClassMutating,
-		vaulttool.UseClipboard: permissions.ClassMutating,
-		vaulttool.UseEnv:       permissions.ClassMutating,
+		vaulttool.Name:   permissions.ClassMutating,
+		vaulttool.UseEnv: permissions.ClassMutating,
 		browsertool.Name:       permissions.ClassMutating,
 		imageinput.ToolName:    permissions.ClassReadOnly,
 	}
@@ -829,11 +823,9 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 	// runtimetool.go）。每次调用都要用户批准（ClassMutating，见 hostToolClasses）。
 	// 只进主会话：子代理拿不到 ExtraTools，提示词里给了它们"请用户去设置页装"的退路。
 	opts.ExtraTools = append(opts.ExtraTools, runtimetool.New(runtimeInstaller{app: a}))
-	// 保险箱：收密 / 缺密收密 / 剪贴板 / 会话 env 注入。子代理无 ExtraTools。
+	// 保险箱：存入（含缺密收密）/ 会话 env 注入。子代理无 ExtraTools。
 	opts.ExtraTools = append(opts.ExtraTools,
 		vaulttool.New(vaultOfferer{app: a}),
-		vaulttool.NewCollect(vaultCollector{app: a}),
-		vaulttool.NewClipboard(vaultClipboardUser{app: a}),
 		vaulttool.NewEnv(vaultEnvUser{app: a}),
 	)
 	appendSystemPrompt(cfg, a.vaultSystemPrompt())

@@ -1,7 +1,7 @@
 package desktop
 
 // 模型 offer_vault_save → 弹窗确认 → 写入保险箱。
-// 明文只在 pending 与确认事件载荷里短暂存在；工具回给模型的字符串不含明文。
+// 对话已有密：明文只留在本函数栈上，不进确认事件；缺密：弹窗收密经 Answer 回传。
 // 一次提议对应一条登录凭据（url / username / password / notes）。
 
 import (
@@ -30,6 +30,8 @@ type vaultOfferAnswer struct {
 	url      string
 	username string
 	notes    string
+	envKey   string
+	password string
 }
 
 type vaultOfferBroker struct {
@@ -50,19 +52,19 @@ func newVaultOfferBroker(emit func(string, any)) *vaultOfferBroker {
 	}
 }
 
-func (b *vaultOfferBroker) ask(ctx context.Context, sessionID string, offer vaulttool.Offer, autoInject bool) (vaultOfferAnswer, error) {
+func (b *vaultOfferBroker) ask(ctx context.Context, sessionID string, offer vaulttool.Offer, autoInject, needsPassword bool) (vaultOfferAnswer, error) {
 	id := randomID()
-	notes := offer.Notes
 	return b.prompt.ask(ctx, id, protocol.VaultOfferRequest{
-		ID:         id,
-		SessionID:  sessionID,
-		Name:       offer.Name,
-		URL:        offer.URL,
-		Username:   offer.Username,
-		Notes:      notes,
-		Label:      notes,
-		AutoInject: autoInject,
-		Secret:     offer.Secret,
+		ID:            id,
+		SessionID:     sessionID,
+		Name:          offer.Name,
+		URL:           offer.URL,
+		Username:      offer.Username,
+		Notes:         offer.Notes,
+		EnvKey:        offer.EnvKey,
+		Reason:        offer.Reason,
+		NeedsPassword: needsPassword,
+		AutoInject:    autoInject,
 	})
 }
 
@@ -90,7 +92,6 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 	if sessionID == "" {
 		sessionID = a.liveSessionIDOrEmpty()
 	}
-	// 补全展示用 URL
 	if offer.URL == "" {
 		if host := extractHostish(offer.Notes); host != "" {
 			offer.URL = host
@@ -98,16 +99,26 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 			offer.URL = offer.Name
 		}
 	}
-	if existing := a.vaultNameForCredential(offer.Secret, offer.URL, offer.Username); existing != "" {
-		return fmt.Sprintf("该凭据已在本机保险箱中（name=%s）。请改用【本机凭据：%s】引用，勿再复述明文。", existing, existing), nil
-	}
-	if !a.userTextContainsSecret(sessionID, offer.Secret) {
-		return "", errVaultOfferNotInUser
+	needsPassword := offer.Secret == ""
+	if !needsPassword {
+		if existing := a.vaultNameForCredential(offer.Secret, offer.URL, offer.Username); existing != "" {
+			return fmt.Sprintf("该凭据已在本机保险箱中（name=%s）。请改用【本机凭据：%s】引用，勿再复述明文。", existing, existing), nil
+		}
+		if !a.userTextContainsSecret(sessionID, offer.Secret) {
+			return "", errVaultOfferNotInUser
+		}
 	}
 	autoInject := vaultAutoLoginEnabled(loadRawConfig())
-	ans, err := a.vaultOffer.ask(ctx, sessionID, offer, autoInject)
+	ans, err := a.vaultOffer.ask(ctx, sessionID, offer, autoInject, needsPassword)
 	if err != nil {
 		return "", err
+	}
+	secret := offer.Secret
+	if needsPassword {
+		secret = ans.password
+	}
+	if strings.TrimSpace(secret) == "" {
+		return "", errors.New("密码不能为空")
 	}
 	url := strings.TrimSpace(ans.url)
 	if url == "" {
@@ -124,16 +135,21 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 	if notes == "" {
 		notes = offer.Notes
 	}
+	envKey := strings.TrimSpace(ans.envKey)
+	if envKey == "" {
+		envKey = offer.EnvKey
+	}
 	saveName := strings.TrimSpace(ans.name)
 	if saveName == "" {
 		saveName = strings.TrimSpace(offer.Name)
 	}
 	req := protocol.SaveVaultEntryRequest{
-		Name:     saveName, // 空则 SaveVaultEntry 从 url 派生
+		Name:     saveName,
 		URL:      url,
 		Username: username,
 		Notes:    notes,
-		Value:    offer.Secret,
+		EnvKey:   envKey,
+		Value:    secret,
 	}
 	if saveName != "" {
 		if id := a.vaultIDByName(saveName); id != "" {
@@ -154,7 +170,8 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 			injectNote = fmt.Sprintf("；已注入本会话 Bash 环境变量 $%s", env)
 		}
 	}
-	return fmt.Sprintf("已存入本机保险箱：name=%s id=%s url=%s。请改用【本机凭据：%s】引用，勿再复述明文%s。", name, id, url, name, injectNote), nil
+	return fmt.Sprintf("已存入本机保险箱：name=%s id=%s url=%s envKey=%s。请改用【本机凭据：%s】引用，勿再复述明文%s。",
+		name, id, url, env, name, injectNote), nil
 }
 
 func (a *App) AnswerVaultOffer(req protocol.AnswerVaultOfferRequest) error {
@@ -165,15 +182,13 @@ func (a *App) AnswerVaultOffer(req protocol.AnswerVaultOfferRequest) error {
 	if id == "" {
 		return wireError(errors.New("缺少请求 id"))
 	}
-	notes := strings.TrimSpace(req.Notes)
-	if notes == "" {
-		notes = strings.TrimSpace(req.Label)
-	}
 	a.vaultOffer.answer(id, vaultOfferAnswer{
 		name:     strings.TrimSpace(req.Name),
 		url:      strings.TrimSpace(req.URL),
 		username: strings.TrimSpace(req.Username),
-		notes:    notes,
+		notes:    strings.TrimSpace(req.Notes),
+		envKey:   strings.TrimSpace(req.EnvKey),
+		password: req.Password, // do not trim passwords
 	})
 	return nil
 }

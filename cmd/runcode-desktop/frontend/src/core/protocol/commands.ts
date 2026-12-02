@@ -5,7 +5,7 @@
 // Regenerate with: go run ./tools/protogen
 
 import { Call } from '@wailsio/runtime';
-import type { AgentList, AgentSaveRequest, AnswerVaultCollectRequest, AnswerVaultOfferRequest, ArtifactReference, CodexDeviceCode, CodexModel, CodexStatus, CompactResult, ContextAuditInfo, CustomModel, DeleteVaultEntryRequest, DirectoryAccessRequest, DirectoryAccessView, EditDiff, EditRecord, Info, MCPServerInfo, MCPServerInput, McpMarketEntry, MemoryInfo, ModelContextView, ModelReference, OpenSessionInfo, PassportModel, PassportStatus, PassportTenant, PeekVaultSecretRequest, PeekVaultSecretResult, PlanApproveRequest, PlanApproveResult, PlanDoc, PlanRun, ProjectContextInfo, QuestionDraft, QuestionReceipt, QuestionReference, RecorderDeviceList, RecorderSettings, RecordingInfo, ResumedSession, RuntimeInfo, SaveCustomModelRequest, SaveModelContextSettingsRequest, SaveSettingsRequest, SaveVaultEntryRequest, SaveVisionSettingsRequest, SecretStorage, SessionInfo, SessionSummary, SetPlatformImageCapabilityRequest, SetVaultAutoLoginRequest, SetVaultOfferSaveRequest, SettingsView, SkillList, SkillMarketPage, SkillSaveRequest, StartRecordingRequest, StartSessionRequest, SubmitQuestionRequest, ToolInfo, UpdateInfo, VaultList, VaultSettingsView, VisionSettings } from './types';
+import type { AgentList, AgentSaveRequest, AnswerVaultOfferRequest, ArtifactReference, CodexDeviceCode, CodexModel, CodexStatus, CompactResult, ContextAuditInfo, CustomModel, DeleteVaultEntryRequest, DirectoryAccessRequest, DirectoryAccessView, EditDiff, EditRecord, Info, MCPServerInfo, MCPServerInput, McpMarketEntry, MemoryInfo, ModelContextView, ModelReference, OpenSessionInfo, PassportModel, PassportStatus, PassportTenant, PlanApproveRequest, PlanApproveResult, PlanDoc, PlanRun, ProjectContextInfo, QuestionDraft, QuestionReceipt, QuestionReference, RecorderDeviceList, RecorderSettings, RecordingInfo, ResumedSession, RuntimeInfo, SaveCustomModelRequest, SaveModelContextSettingsRequest, SaveSettingsRequest, SaveVaultEntryRequest, SaveVaultSettingsRequest, SaveVisionSettingsRequest, SecretStorage, SessionInfo, SessionSummary, SetPlatformImageCapabilityRequest, SettingsView, SkillList, SkillMarketPage, SkillSaveRequest, StartRecordingRequest, StartSessionRequest, SubmitQuestionRequest, ToolInfo, UpdateInfo, VaultList, VaultSettingsView, VisionSettings } from './types';
 
 // APP 是 desktop.App 在 Wails v3 绑定表里的全限定名。v3 按
 // "<包路径>.<类型>.<方法>" 定位方法(pkg/application/bindings.go 的 fqn)。
@@ -32,11 +32,6 @@ export function answerAskpass(id: string, password: string): Promise<void> {
 }
 
 // kind: idempotent-set
-export function answerVaultCollect(req: AnswerVaultCollectRequest): Promise<void> {
-  return call<void>('AnswerVaultCollect', req);
-}
-
-// kind: idempotent-set
 export function answerVaultEnv(id: string): Promise<void> {
   return call<void>('AnswerVaultEnv', id);
 }
@@ -44,11 +39,6 @@ export function answerVaultEnv(id: string): Promise<void> {
 // kind: idempotent-set
 export function answerVaultOffer(req: AnswerVaultOfferRequest): Promise<void> {
   return call<void>('AnswerVaultOffer', req);
-}
-
-// kind: idempotent-set
-export function answerVaultUse(id: string): Promise<void> {
-  return call<void>('AnswerVaultUse', id);
 }
 
 // AuthorizeRuntime 请麒麟安全中心放行一个已装好的运行时（会弹一次应用的密码框）。 用在两处：安装时用户取消了密码框；或者之后 pip 装了带 C 扩展的新库。整趟阻塞， 状态经 EventRuntimes 流出去。
@@ -76,11 +66,6 @@ export function cancelUpdateDownload(): Promise<UpdateInfo> {
 }
 
 // kind: idempotent-set
-export function cancelVaultCollect(id: string): Promise<void> {
-  return call<void>('CancelVaultCollect', id);
-}
-
-// kind: idempotent-set
 export function cancelVaultEnv(id: string): Promise<void> {
   return call<void>('CancelVaultEnv', id);
 }
@@ -88,11 +73,6 @@ export function cancelVaultEnv(id: string): Promise<void> {
 // kind: idempotent-set
 export function cancelVaultOffer(id: string): Promise<void> {
   return call<void>('CancelVaultOffer', id);
-}
-
-// kind: idempotent-set
-export function cancelVaultUse(id: string): Promise<void> {
-  return call<void>('CancelVaultUse', id);
 }
 
 // CheckRuntimes 重新取一次清单。
@@ -485,12 +465,6 @@ export function pauseRecording(): Promise<void> {
   return call<void>('PauseRecording');
 }
 
-// PeekVaultSecret 供设置页详情「窥视」已存密码；用户主动触发。 不注入 ToolEnv，不进入列表投影。
-// kind: query
-export function peekVaultSecret(req: PeekVaultSecretRequest): Promise<PeekVaultSecretResult> {
-  return call<PeekVaultSecretResult>('PeekVaultSecret', req);
-}
-
 // PickFileAttachment opens a document picker, copies the chosen file into pasted/ (same root as SavePastedFile), and returns the copy's absolute path.
 // kind: trigger
 export function pickFileAttachment(): Promise<string> {
@@ -731,6 +705,12 @@ export function saveVaultEntry(req: SaveVaultEntryRequest): Promise<VaultList> {
   return call<VaultList>('SaveVaultEntry', req);
 }
 
+// SaveVaultSettings 一次写入「提示保存」与「保存后自动注入」开关。
+// kind: idempotent-set
+export function saveVaultSettings(req: SaveVaultSettingsRequest): Promise<VaultSettingsView> {
+  return call<VaultSettingsView>('SaveVaultSettings', req);
+}
+
 // SaveVisionSettings validates the fixed destination without changing the main model.
 // kind: trigger
 export function saveVisionSettings(req: SaveVisionSettingsRequest): Promise<VisionSettings> {
@@ -831,18 +811,6 @@ export function setThinkingEffort(sessionID: string, effort: string): Promise<Se
 // kind: idempotent-set
 export function setToolEnabled(name: string, scope: string, enabled: boolean): Promise<void> {
   return call<void>('SetToolEnabled', name, scope, enabled);
-}
-
-// SetVaultAutoLogin 写入「保存后自动注入本会话」：保存后是否自动注入本会话 Bash env。
-// kind: idempotent-set
-export function setVaultAutoLogin(req: SetVaultAutoLoginRequest): Promise<VaultSettingsView> {
-  return call<VaultSettingsView>('SetVaultAutoLogin', req);
-}
-
-// SetVaultOfferSave 写入「提示保存密码和密钥」开关。
-// kind: idempotent-set
-export function setVaultOfferSave(req: SetVaultOfferSaveRequest): Promise<VaultSettingsView> {
-  return call<VaultSettingsView>('SetVaultOfferSave', req);
 }
 
 // SetWebProxy 设置联网工具的代理并持久化，返回规范化后的地址(空 = 直连)。 不影响模型/通行证的请求——那些走各自的客户端。工具的 HTTP 客户端在建会话时 构造，故改动对**新建/恢复的会话**生效。 覆盖的是**引擎内置的**那两条联网工具：WebFetch，以及内置的 DuckDuckGo 版 WebSearch。它们共用引擎按 engine.Config.WebProxy 建的那一个客户端。 通行证会话的联网搜索**不在其列**：那时 WebSearch 被换成走 Bridge 的平台搜索 (见 websearch.go)，它自建普通客户端。这是刻意的——Bridge 常部署在内网，把它 塞进用户填的公网代理只会连不上。
