@@ -11,18 +11,22 @@ import (
 func TestMemoryGuidancePromptCoversAskThenSaveAndScopes(t *testing.T) {
 	t.Parallel()
 	for _, want := range []string{
+		"个性化与长期记忆",
 		"Remember",
-		"立刻调用",
-		"先问再写",
-		"用户记忆",
-		"项目记忆",
-		`scope "user"`,
-		`scope "project"`,
-		"不要 silently",
+		"立刻 Remember",
+		"先复述并询问",
+		"禁止先写后问",
+		"user：",
+		"project（默认）",
+		"不要写入",
 	} {
 		if !strings.Contains(memoryGuidancePrompt, want) {
-			t.Fatalf("memoryGuidancePrompt missing %q", want)
+			t.Fatalf("memoryGuidancePrompt missing %q\n%s", want, memoryGuidancePrompt)
 		}
+	}
+	// 保持集中：避免再展开成长清单式口令表挤占主提示。
+	if strings.Count(memoryGuidancePrompt, "\n") > 24 {
+		t.Fatalf("memory guidance too long (%d lines)", strings.Count(memoryGuidancePrompt, "\n"))
 	}
 }
 
@@ -55,8 +59,7 @@ func TestConfigureSessionInstallsMemoryGuidance(t *testing.T) {
 	if !strings.Contains(opts.MainSystemPromptAppend, memoryGuidancePrompt) {
 		t.Fatalf("MainSystemPromptAppend missing memory guidance:\n%s", opts.MainSystemPromptAppend)
 	}
-	// 须走主会话专用口子，不能进会下发到子代理的 SystemPromptAppend。
-	if strings.Contains(cfg.SystemPromptAppend, "何时写入、写到哪一层") {
+	if strings.Contains(cfg.SystemPromptAppend, "个性化与长期记忆") {
 		t.Fatalf("memory guidance leaked into Config.SystemPromptAppend: %q", cfg.SystemPromptAppend)
 	}
 }

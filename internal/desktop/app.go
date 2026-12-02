@@ -703,8 +703,7 @@ const harmAutoAllowLimit = 1000
 func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opts *engine.Options) {
 	// Audit uses the request observer; turn results need no retained snapshots.
 	opts.OmitRequestSnapshots = true
-	// 主会话记忆指引：空 memory.md 时引擎不注入 Format 段，靠这段催 Remember，
-	// 并区分「明确要记 → 立刻写」与「疑似偏好/约定 → 先问再写」。
+	// 主会话唯一的个性化/长期记忆策略段（何时写、先问再写、user/project）。
 	appendMainSystemPrompt(opts, memoryGuidancePrompt)
 	account := ""
 	if cfg.TokenSource != nil && a.tokens != nil {

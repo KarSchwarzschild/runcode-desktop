@@ -1,6 +1,6 @@
 // MemoryPage: project instructions (AGENT.md) + agent memory (user/project).
-// Memory rows are user-editable with delete; lists show at most 5 rows then scroll.
-import { useEffect, useState } from 'react'
+// Memory rows: compact view; pencil enters edit; lists show 3 rows then scroll.
+import { useEffect, useRef, useState } from 'react'
 import { BTN, BTN_PRIMARY } from '@/ui/tokens'
 import { errText, MemoryScopes, readMemory, readProjectContext, saveMemory, saveProjectContext, type MemoryInfo, type MemoryScope, type ProjectContextInfo } from '@/core/bridge'
 import { InlineError } from '@/ui/feedback'
@@ -8,8 +8,8 @@ import { Icon } from '@/ui/icons'
 import { PageShell, Placeholder } from '@/ui/layout'
 import { isComposingKey } from '@/ui/keys'
 
-/** ~5 rows of memory chips before the list scrolls. */
-const MEMORY_LIST_MAX_H = 'max-h-[220px]'
+/** ~3 compact rows (row≈28px + gap) before the list scrolls. */
+const MEMORY_LIST_MAX_H = 'max-h-[92px]'
 
 export function MemoryPage() {
   const [ctx, setCtx] = useState<ProjectContextInfo | null>(null)
@@ -116,7 +116,7 @@ export function MemoryPage() {
                 busy={memBusy || !hasWorkspace}
                 onPersist={persistScope}
               />
-              <div className="text-[12px] text-faint">记忆由模型通过记忆工具维护；也可在此直接编辑或删除。超过 5 条时在列表内滚动查看。</div>
+              <div className="text-[12px] text-faint">记忆由模型通过记忆工具维护；也可在此编辑或删除。超过 3 条时在列表内滚动查看。</div>
             </section>
           </>
         )}
@@ -144,7 +144,10 @@ function MemorySection({
       {entries.length === 0 ? (
         <div className="text-faint text-[13px] py-2">暂无</div>
       ) : (
-        <ul className={`flex flex-col gap-1.5 m-0 p-0 list-none overflow-y-auto ${MEMORY_LIST_MAX_H}`}>
+        <ul
+          className={`flex flex-col gap-1 m-0 p-0 list-none overflow-y-auto overscroll-y-contain outline-none focus:outline-none ${MEMORY_LIST_MAX_H}`}
+          tabIndex={-1}
+        >
           {entries.map((text, index) => (
             <MemoryRow
               key={`${scope}-${index}-${text.slice(0, 24)}`}
@@ -181,36 +184,78 @@ function MemoryRow({
   onCommit: (next: string) => void
   onDelete: () => void
 }) {
+  const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(text)
-  useEffect(() => { setDraft(text) }, [text])
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (!editing) setDraft(text)
+  }, [text, editing])
+
+  useEffect(() => {
+    if (editing) inputRef.current?.focus()
+  }, [editing])
+
+  function finishEdit(save: boolean) {
+    if (!editing) return
+    setEditing(false)
+    if (!save) {
+      setDraft(text)
+      return
+    }
+    if (draft.trim() !== text.trim()) onCommit(draft)
+    else setDraft(text)
+  }
 
   return (
-    <li className="flex items-start gap-1.5 text-[13px] text-ink bg-surface2 border border-line2 rounded-lg pl-3 pr-1.5 py-1.5 leading-relaxed">
-      <textarea
-        className="flex-1 min-w-0 bg-transparent border-0 outline-none resize-none text-[13px] text-ink leading-relaxed py-0.5 min-h-[36px] max-h-[96px]"
-        value={draft}
-        disabled={disabled}
-        rows={2}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          if (draft.trim() !== text.trim()) onCommit(draft)
-        }}
-        onKeyDown={(e) => {
-          if (isComposingKey(e)) return
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault()
-            ;(e.target as HTMLTextAreaElement).blur()
-          }
-        }}
-      />
+    <li className="flex items-center gap-0.5 text-[13px] text-ink bg-surface2 border border-line2 rounded-md pl-2.5 pr-0.5 py-0.5 leading-snug min-h-[28px]">
+      {editing ? (
+        <input
+          ref={inputRef}
+          className="flex-1 min-w-0 bg-transparent border-0 outline-none shadow-none ring-0 focus:outline-none focus:ring-0 text-[13px] text-ink leading-snug py-0.5"
+          value={draft}
+          disabled={disabled}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => finishEdit(true)}
+          onKeyDown={(e) => {
+            if (isComposingKey(e)) return
+            if (e.key === 'Enter') {
+              e.preventDefault()
+              finishEdit(true)
+            } else if (e.key === 'Escape') {
+              e.preventDefault()
+              finishEdit(false)
+            }
+          }}
+        />
+      ) : (
+        <div className="flex-1 min-w-0 truncate py-0.5" title={text}>{text}</div>
+      )}
       <button
         type="button"
-        className="flex-none text-faint hover:text-red p-1.5 rounded-md disabled:opacity-40"
+        className="flex-none text-faint hover:text-ink p-1 rounded-md disabled:opacity-40 outline-none focus:outline-none"
+        title={editing ? '完成编辑' : '编辑这条记忆'}
+        disabled={disabled}
+        onMouseDown={(e) => {
+          // Keep focus handoff from blur-saving before toggle.
+          if (editing) e.preventDefault()
+        }}
+        onClick={() => {
+          if (editing) finishEdit(true)
+          else setEditing(true)
+        }}
+      >
+        <Icon name="pencil" size={13} />
+        <span className="sr-only">编辑</span>
+      </button>
+      <button
+        type="button"
+        className="flex-none text-faint hover:text-red p-1 rounded-md disabled:opacity-40 outline-none focus:outline-none"
         title="删除这条记忆"
         disabled={disabled}
         onClick={onDelete}
       >
-        <Icon name="trash" size={14} />
+        <Icon name="trash" size={13} />
         <span className="sr-only">删除</span>
       </button>
     </li>
