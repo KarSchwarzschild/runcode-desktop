@@ -25,9 +25,7 @@ type VaultList struct {
 // VaultSettingsView 是保险箱设置 Tab 的只读视图（无条目密文）。
 type VaultSettingsView struct {
 	// OfferSave（文案：提示保存密码和密钥）为真时允许 offer_vault_save 弹窗。
-	OfferSave bool `json:"offerSave"`
-	// AutoLogin：保存成功后自动把该条注入本会话 Bash 环境变量。
-	AutoLogin     bool          `json:"autoLogin"`
+	OfferSave     bool          `json:"offerSave"`
 	SecretStorage SecretStorage `json:"secretStorage"`
 }
 
@@ -37,6 +35,7 @@ type VaultSettingsView struct {
 // Value 为空且为编辑时表示保留旧密文，不表示清空。
 // 新建时 Value 必填。
 // Url 必填（展示用）；Name 可空，由服务端从 Url 派生。
+// EnvKey 可空，空则派生 VAULT_<NAME>。
 type SaveVaultEntryRequest struct {
 	ID       string `json:"id,omitempty"`
 	Name     string `json:"name,omitempty"`
@@ -52,10 +51,9 @@ type DeleteVaultEntryRequest struct {
 	ID string `json:"id"`
 }
 
-// SaveVaultSettingsRequest 一次写入保险箱设置开关。
+// SaveVaultSettingsRequest 写入保险箱设置开关。
 type SaveVaultSettingsRequest struct {
 	OfferSave bool `json:"offerSave"`
-	AutoLogin bool `json:"autoLogin"`
 }
 
 // --- offer_vault_save（含缺密收密）---
@@ -67,19 +65,14 @@ const EventVaultOfferRequest = "vault:offer_request"
 const EventVaultOfferDone = "vault:offer_done"
 
 // VaultOfferRequest 发给前端的确认载荷（从不携带密码明文）。
+// 模型只提供 url/username[/secret]；备注可由用户在弹窗补写。
 type VaultOfferRequest struct {
 	ID        string `json:"id"`
 	SessionID string `json:"sessionId"`
-	Name      string `json:"name,omitempty"`
 	URL       string `json:"url"`
 	Username  string `json:"username,omitempty"`
-	Notes     string `json:"notes,omitempty"`
-	EnvKey    string `json:"envKey,omitempty"`
-	Reason    string `json:"reason,omitempty"`
-	// NeedsPassword 为真时，用户必须在弹窗输入密码；为假时密码已在宿主 pending（来自对话），UI 只显示掩码占位。
+	// NeedsPassword 为真时，用户必须在弹窗输入密码；为假时密码已在宿主 pending（来自对话）。
 	NeedsPassword bool `json:"needsPassword"`
-	// AutoInject 表示确认保存后会自动注入当前会话 Bash 环境。
-	AutoInject bool `json:"autoInject"`
 }
 
 // VaultOfferDone 撤回一次请求。
@@ -88,14 +81,12 @@ type VaultOfferDone struct {
 }
 
 // AnswerVaultOfferRequest 用户确认保存时带回的可编辑字段。
-// Password 仅在 NeedsPassword 时必填；对话已捕获的密码仍以服务端 pending 为准，不经本字段回传。
+// Password 仅在 NeedsPassword 时必填；对话已捕获的密码仍以服务端 pending 为准。
 type AnswerVaultOfferRequest struct {
 	ID       string `json:"id"`
-	Name     string `json:"name,omitempty"`
 	URL      string `json:"url"`
 	Username string `json:"username,omitempty"`
 	Notes    string `json:"notes,omitempty"`
-	EnvKey   string `json:"envKey,omitempty"`
 	Password string `json:"password,omitempty"`
 }
 
@@ -107,7 +98,7 @@ const EventVaultEnvRequest = "vault:env_request"
 // EventVaultEnvDone 撤回一次注入确认。
 const EventVaultEnvDone = "vault:env_done"
 
-// VaultEnvRequest 发给前端（无明文）。
+// VaultEnvRequest 发给前端（无明文）。只注入密码对应的一个环境变量。
 type VaultEnvRequest struct {
 	ID        string `json:"id"`
 	SessionID string `json:"sessionId"`
@@ -115,8 +106,6 @@ type VaultEnvRequest struct {
 	URL       string `json:"url,omitempty"`
 	Username  string `json:"username,omitempty"`
 	EnvKey    string `json:"envKey"`
-	// UsernameEnvKey 非空时，宿主还会注入该变量承载用户名元数据。
-	UsernameEnvKey string `json:"usernameEnvKey,omitempty"`
 }
 
 // VaultEnvDone 撤回一次请求。

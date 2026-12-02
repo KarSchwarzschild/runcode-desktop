@@ -1,9 +1,7 @@
-// 密码保险箱详情：URL + 用户名 + 密码 + 备注；无站点图标；标签列固定宽，输入框左缘对齐。
-// 已存密码不支持预览；编辑时留空表示保留原值。
-import { type ReactNode } from 'react'
+// 密码保险箱详情：已存密码不支持预览；编辑时留空表示保留原值。
 import { BTN, BTN_DANGER, BTN_PRIMARY } from '@/ui/tokens'
-import { FIELD_CLS } from '@/ui/fields'
 import { type VaultEntryView } from '@/core/bridge'
+import { VaultCredentialFields, type VaultFormValues } from './vault-fields'
 
 export type VaultEntryDraft = {
   id: string
@@ -29,17 +27,14 @@ export function draftFromEntry(e: VaultEntryView): VaultEntryDraft {
   }
 }
 
-const FIELD = `${FIELD_CLS} w-full box-border`
-/** 最长标签「网站或服务器」定宽，保证右侧输入框左缘齐平。 */
-const LABEL_W = 'w-[84px] flex-none text-[12px] text-muted leading-none pt-2.5'
-
-function FieldRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex items-start gap-2 min-w-0">
-      <div className={LABEL_W}>{label}</div>
-      <div className="flex-1 min-w-0">{children}</div>
-    </div>
-  )
+function toForm(d: VaultEntryDraft): VaultFormValues {
+  return {
+    url: d.url,
+    username: d.username,
+    password: d.value,
+    notes: d.notes,
+    envKey: d.envKey,
+  }
 }
 
 export function VaultEntryModal({
@@ -63,18 +58,12 @@ export function VaultEntryModal({
 }) {
   const isNew = !draft.id
   const writable = editing || isNew
-
   const canSave =
     draft.url.trim().length > 0 &&
     (isNew ? draft.value.length > 0 : true) &&
     !busy
 
-  // 查看态只显示掩码；编辑/新建才可输入（仍为 password，无明文切换）。
-  const passwordDisplay = writable
-    ? draft.value
-    : draft.id
-      ? '••••••••'
-      : ''
+  const passwordMode = writable ? 'editable' : draft.id ? 'view-mask' : 'disabled'
 
   return (
     <div
@@ -85,63 +74,24 @@ export function VaultEntryModal({
         className="w-[400px] max-w-[92vw] bg-surface rounded-xl p-3.5 shadow-modal flex flex-col gap-2"
         onClick={(e) => e.stopPropagation()}
       >
-        <FieldRow label="网站或服务器">
-          {writable ? (
-            <input
-              className={FIELD}
-              placeholder="https://example.com 或 host:port"
-              value={draft.url}
-              onChange={(e) => onChange({ ...draft, url: e.target.value })}
-              autoFocus={isNew}
-            />
-          ) : (
-            <div className={`${FIELD} break-all leading-snug`}>{draft.url || '—'}</div>
-          )}
-        </FieldRow>
-
-        <FieldRow label="用户名">
-          <input
-            className={FIELD}
-            disabled={!writable}
-            value={draft.username}
-            onChange={(e) => onChange({ ...draft, username: e.target.value })}
-            placeholder="可选"
-          />
-        </FieldRow>
-
-        <FieldRow label="密码">
-          <input
-            className={FIELD}
-            type="password"
-            autoComplete="new-password"
-            disabled={!writable}
-            value={passwordDisplay}
-            onChange={(e) => onChange({ ...draft, value: e.target.value })}
-            placeholder={isNew ? '必填' : editing ? '留空则保留原密码' : ''}
-            readOnly={!writable}
-          />
-        </FieldRow>
-
-        <FieldRow label="环境变量">
-          <input
-            className={FIELD}
-            disabled={!writable}
-            value={draft.envKey}
-            onChange={(e) => onChange({ ...draft, envKey: e.target.value })}
-            placeholder="可选，默认 VAULT_<名称>"
-          />
-        </FieldRow>
-
-        <FieldRow label="备注">
-          <textarea
-            className={`${FIELD} min-h-[52px] max-h-[120px] resize-y py-2`}
-            disabled={!writable}
-            value={draft.notes}
-            onChange={(e) => onChange({ ...draft, notes: e.target.value })}
-            placeholder="未添加任何备注"
-            rows={2}
-          />
-        </FieldRow>
+        <VaultCredentialFields
+          values={toForm(draft)}
+          onChange={(next) =>
+            onChange({
+              ...draft,
+              url: next.url,
+              username: next.username,
+              value: next.password,
+              notes: next.notes,
+              envKey: next.envKey ?? '',
+            })
+          }
+          passwordMode={passwordMode}
+          showEnvKey
+          urlReadOnly={!writable}
+          disabled={!writable}
+          passwordPlaceholder={isNew ? '必填' : editing ? '留空则保留原密码' : ''}
+        />
 
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <div className="flex items-center gap-1.5">

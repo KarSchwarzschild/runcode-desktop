@@ -37,8 +37,6 @@ type desktopConfig struct {
 	// VaultOfferSave 控制是否允许 offer_vault_save 弹窗（提示保存密码和密钥）。
 	// nil 表示默认开启（true）。不再用于 Composer 发送前启发式。
 	VaultOfferSave *bool `json:"vaultOfferSave,omitempty"`
-	// VaultAutoLogin：保存成功后是否自动把该条注入本会话 Bash ToolEnv。nil/缺省 = false。
-	VaultAutoLogin *bool `json:"vaultAutoLogin,omitempty"`
 }
 
 // vaultEntry 是 desktop.json 私有落盘形态；valueProtected 永不进入 protocol 视图。
@@ -48,7 +46,6 @@ type vaultEntry struct {
 	URL            string `json:"url,omitempty"`
 	Username       string `json:"username,omitempty"`
 	Notes          string `json:"notes,omitempty"`
-	Label          string `json:"label,omitempty"` // 旧字段；读时并入 Notes
 	EnvKey         string `json:"envKey,omitempty"` // Bash 注入变量名；空则派生 VAULT_<NAME>
 	ValueProtected string `json:"valueProtected,omitempty"`
 	UpdatedAt      string `json:"updatedAt,omitempty"`

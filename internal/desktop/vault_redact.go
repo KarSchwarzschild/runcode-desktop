@@ -14,10 +14,10 @@ func (a *App) vaultSystemPrompt() string {
 	b.WriteString("Credentials are for scripts that log into servers via Bash env vars.\n")
 	b.WriteString("- Save with `")
 	b.WriteString(vaulttool.Name)
-	b.WriteString("`: if chat has a password, pass `url`/`username`/`secret` once; if not, omit `secret` and pass `url` so the dialog collects it.\n")
-	b.WriteString("- Inject into this session's Bash environment with `")
+	b.WriteString("`: pass only `url`, `username`, and optional `secret`. If chat has no password, omit `secret` so the dialog collects it. Host derives name/envKey and injects this session when possible.\n")
+	b.WriteString("- Re-inject with `")
 	b.WriteString(vaulttool.UseEnv)
-	b.WriteString("` (`name` or `url`, user confirms). Scripts then read `$ENV_KEY`.\n")
+	b.WriteString("` (`name` or `url`, user confirms).\n")
 	b.WriteString("Never save username as `secret`. After save, refer to 【本机凭据：NAME】 and do not repeat plaintext.\n")
 	names := a.vaultEntryNames()
 	if len(names) == 0 {
@@ -43,7 +43,6 @@ func (a *App) vaultEntryNames() []string {
 }
 
 // redactVaultSecretsInText replaces known vault plaintexts with 【本机凭据：NAME】.
-// Used on subsequent user sends so the model does not see secrets again after save.
 func (a *App) redactVaultSecretsInText(text string) string {
 	if text == "" || a == nil {
 		return text

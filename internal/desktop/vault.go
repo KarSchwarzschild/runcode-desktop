@@ -19,7 +19,7 @@ import (
 // 密文只属于本机配置；列表只返回元数据。未提供新值表示保留旧密文，不表示清空。
 // 系统无法保护新值或配置写入失败时，保留旧条目并报错；不得降级为明文保存。
 //
-// 保存 ≠ 自动注入。注入须 Grant（保存后自动注入或 use_vault_env），且只改本会话 ToolEnv。
+// 工具路径保存成功后会尝试注入本会话 ToolEnv；use_vault_env 仍可对已存条目再次确认注入。
 
 const (
 	vaultNameMaxLen  = 64
@@ -53,20 +53,6 @@ func vaultOfferSaveEnabled(cfg desktopConfig) bool {
 	return *cfg.VaultOfferSave
 }
 
-func vaultAutoLoginEnabled(cfg desktopConfig) bool {
-	if cfg.VaultAutoLogin == nil {
-		return false
-	}
-	return *cfg.VaultAutoLogin
-}
-
-func vaultEntryNotes(e vaultEntry) string {
-	if strings.TrimSpace(e.Notes) != "" {
-		return e.Notes
-	}
-	return e.Label
-}
-
 func vaultEntryURL(e vaultEntry) string {
 	if u := strings.TrimSpace(e.URL); u != "" {
 		return u
@@ -80,7 +66,7 @@ func vaultEntryView(e vaultEntry) protocol.VaultEntryView {
 		Name:      e.Name,
 		URL:       vaultEntryURL(e),
 		Username:  e.Username,
-		Notes:     vaultEntryNotes(e),
+		Notes:     e.Notes,
 		EnvKey:    strings.TrimSpace(e.EnvKey),
 		UpdatedAt: e.UpdatedAt,
 		HasValue:  e.ValueProtected != "",
@@ -98,35 +84,16 @@ func effectiveVaultEnvKey(v protocol.VaultEntryView) string {
 	return deriveVaultEnvKey(v.Name)
 }
 
-func vaultEnvKeysForView(v protocol.VaultEntryView) ([]string, error) {
+func vaultEnvKeyForView(v protocol.VaultEntryView) (string, error) {
 	envKey := effectiveVaultEnvKey(v)
 	if err := validateVaultEnvKey(envKey); err != nil {
-		return nil, err
+		return "", err
 	}
-	keys := []string{envKey}
-	if strings.TrimSpace(v.Username) != "" {
-		usernameKey := envKey + "_USER"
-		if err := validateVaultEnvKey(usernameKey); err != nil {
-			return nil, fmt.Errorf("用户名环境变量名无效: %w", err)
-		}
-		keys = append(keys, usernameKey)
-	}
-	return keys, nil
+	return envKey, nil
 }
 
-func vaultEnvKeysForEntry(e vaultEntry) ([]string, error) {
-	return vaultEnvKeysForView(vaultEntryView(e))
-}
-
-func vaultEnvKeyConflict(keys, other []string) string {
-	for _, key := range keys {
-		for _, otherKey := range other {
-			if strings.EqualFold(key, otherKey) {
-				return key
-			}
-		}
-	}
-	return ""
+func vaultEnvKeyForEntry(e vaultEntry) (string, error) {
+	return vaultEnvKeyForView(vaultEntryView(e))
 }
 
 func deriveVaultEnvKey(name string) string {
@@ -406,22 +373,20 @@ func (a *App) ListVaultEntries() protocol.VaultList {
 	return projectVaultList(loadRawConfig().VaultEntries)
 }
 
-// GetVaultSettings 返回提示保存 / 保存后自动注入与本机凭据存储状态。
+// GetVaultSettings 返回提示保存开关与本机凭据存储状态。
 func (a *App) GetVaultSettings() protocol.VaultSettingsView {
 	cfg := loadRawConfig()
 	return protocol.VaultSettingsView{
 		OfferSave:     vaultOfferSaveEnabled(cfg),
-		AutoLogin:     vaultAutoLoginEnabled(cfg),
 		SecretStorage: a.SecretStorageStatus(),
 	}
 }
 
-// SaveVaultSettings 一次写入「提示保存」与「保存后自动注入」开关。
+// SaveVaultSettings 写入「提示保存密码和密钥」开关。
 func (a *App) SaveVaultSettings(req protocol.SaveVaultSettingsRequest) (protocol.VaultSettingsView, error) {
-	offer, auto := req.OfferSave, req.AutoLogin
+	offer := req.OfferSave
 	if err := updateRawConfig(func(cfg *desktopConfig) error {
 		cfg.VaultOfferSave = &offer
-		cfg.VaultAutoLogin = &auto
 		return nil
 	}); err != nil {
 		return protocol.VaultSettingsView{}, wireError(fmt.Errorf("保存保险箱设置失败: %w", err))
@@ -495,7 +460,6 @@ func (a *App) saveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.Vault
 			Username: username,
 			Notes:    notes,
 			EnvKey:   envKey,
-			Label:    "", // 新写入不再用 label
 		}
 		if idx >= 0 {
 			entry.ID = cfg.VaultEntries[idx].ID
@@ -506,7 +470,7 @@ func (a *App) saveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.Vault
 		} else {
 			entry.ID = "vault_" + randomID()
 		}
-		keys, err := vaultEnvKeysForEntry(entry)
+		key, err := vaultEnvKeyForEntry(entry)
 		if err != nil {
 			return err
 		}
@@ -514,12 +478,12 @@ func (a *App) saveVaultEntry(req protocol.SaveVaultEntryRequest) (protocol.Vault
 			if idx >= 0 && i == idx {
 				continue
 			}
-			otherKeys, err := vaultEnvKeysForEntry(other)
+			otherKey, err := vaultEnvKeyForEntry(other)
 			if err != nil {
 				continue
 			}
-			if conflict := vaultEnvKeyConflict(keys, otherKeys); conflict != "" {
-				return fmt.Errorf("环境变量名 %s 已被凭据 %s 占用", conflict, other.Name)
+			if strings.EqualFold(key, otherKey) {
+				return fmt.Errorf("环境变量名 %s 已被凭据 %s 占用", key, other.Name)
 			}
 		}
 

@@ -37,7 +37,7 @@ func (EnvTool) InputPresentation() tool.InputPresentation {
 func (EnvTool) Description() string {
 	return `Inject one local-vault credential into this session's Bash tool environment (ToolEnv/ShellEnv) after the user confirms.
 
-Pass the credential name or url. You never receive the plaintext. After success, scripts can read the env var (envKey). This does not mean login already succeeded — only that the variable is available to Bash in this session.`
+Pass the credential name or url. You never receive the plaintext. After success, scripts can read the password env var. This does not mean login already succeeded — only that the variable is available to Bash in this session.`
 }
 
 func (EnvTool) InputSchema() tool.Schema {

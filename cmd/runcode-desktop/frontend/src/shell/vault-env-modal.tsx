@@ -21,11 +21,6 @@ export function VaultEnvModal({
         </h3>
         <p className="m-0 text-[12px] text-muted leading-snug">
           确认后，本会话的 Bash 可读取 <code className="text-ink">${req.envKey}</code>。
-          {req.usernameEnvKey ? (
-            <>
-              {' '}同时注入用户名变量 <code className="text-ink">${req.usernameEnvKey}</code>。
-            </>
-          ) : null}
           明文不会发给模型；关闭会话后需重新确认。
         </p>
         {remaining > 0 && (
@@ -36,7 +31,6 @@ export function VaultEnvModal({
           {req.url ? <div>地址：{req.url}</div> : null}
           {req.username ? <div>用户名：{req.username}</div> : null}
           <div>变量：{req.envKey}</div>
-          {req.usernameEnvKey ? <div>用户名变量：{req.usernameEnvKey}</div> : null}
         </div>
         <div className="flex items-center justify-end gap-1.5 pt-0.5">
           <button type="button" className={`${BTN} px-4 py-1.5 text-[12px]`} onClick={onReject}>

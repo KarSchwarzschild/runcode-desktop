@@ -1,8 +1,8 @@
 package desktop
 
-// 模型 offer_vault_save → 弹窗确认 → 写入保险箱。
+// 模型 offer_vault_save → 弹窗确认 → 写入保险箱 → 注入本会话 ToolEnv。
 // 对话已有密：明文只留在本函数栈上，不进确认事件；缺密：弹窗收密经 Answer 回传。
-// 一次提议对应一条登录凭据（url / username / password / notes）。
+// 模型只传 url + username[+secret]；name/envKey 由宿主派生。
 
 import (
 	"context"
@@ -26,11 +26,9 @@ var (
 
 type vaultOfferAnswer struct {
 	accept   bool
-	name     string
 	url      string
 	username string
 	notes    string
-	envKey   string
 	password string
 }
 
@@ -52,19 +50,14 @@ func newVaultOfferBroker(emit func(string, any)) *vaultOfferBroker {
 	}
 }
 
-func (b *vaultOfferBroker) ask(ctx context.Context, sessionID string, offer vaulttool.Offer, autoInject, needsPassword bool) (vaultOfferAnswer, error) {
+func (b *vaultOfferBroker) ask(ctx context.Context, sessionID string, offer vaulttool.Offer, needsPassword bool) (vaultOfferAnswer, error) {
 	id := randomID()
 	return b.prompt.ask(ctx, id, protocol.VaultOfferRequest{
 		ID:            id,
 		SessionID:     sessionID,
-		Name:          offer.Name,
 		URL:           offer.URL,
 		Username:      offer.Username,
-		Notes:         offer.Notes,
-		EnvKey:        offer.EnvKey,
-		Reason:        offer.Reason,
 		NeedsPassword: needsPassword,
-		AutoInject:    autoInject,
 	})
 }
 
@@ -92,13 +85,6 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 	if sessionID == "" {
 		sessionID = a.liveSessionIDOrEmpty()
 	}
-	if offer.URL == "" {
-		if host := extractHostish(offer.Notes); host != "" {
-			offer.URL = host
-		} else if offer.Name != "" {
-			offer.URL = offer.Name
-		}
-	}
 	needsPassword := offer.Secret == ""
 	if !needsPassword {
 		if existing := a.vaultNameForCredential(offer.Secret, offer.URL, offer.Username); existing != "" {
@@ -108,8 +94,7 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 			return "", errVaultOfferNotInUser
 		}
 	}
-	autoInject := vaultAutoLoginEnabled(loadRawConfig())
-	ans, err := a.vaultOffer.ask(ctx, sessionID, offer, autoInject, needsPassword)
+	ans, err := a.vaultOffer.ask(ctx, sessionID, offer, needsPassword)
 	if err != nil {
 		return "", err
 	}
@@ -124,51 +109,26 @@ func (v vaultOfferer) OfferVaultSave(ctx context.Context, sessionID string, offe
 	if url == "" {
 		url = offer.URL
 	}
-	if url == "" {
-		url = offer.Name
-	}
 	username := strings.TrimSpace(ans.username)
 	if username == "" {
 		username = offer.Username
 	}
 	notes := strings.TrimSpace(ans.notes)
-	if notes == "" {
-		notes = offer.Notes
-	}
-	envKey := strings.TrimSpace(ans.envKey)
-	if envKey == "" {
-		envKey = offer.EnvKey
-	}
-	saveName := strings.TrimSpace(ans.name)
-	if saveName == "" {
-		saveName = strings.TrimSpace(offer.Name)
-	}
-	req := protocol.SaveVaultEntryRequest{
-		Name:     saveName,
-		URL:      url,
-		Username: username,
-		Notes:    notes,
-		EnvKey:   envKey,
-		Value:    secret,
-	}
-	if saveName != "" {
-		if id := a.vaultIDByName(saveName); id != "" {
-			req.ID = id
-		}
-	}
-	_, saved, _, err := a.saveVaultEntry(req)
+	_, saved, _, err := a.saveVaultEntry(protocol.SaveVaultEntryRequest{
+		URL: url, Username: username, Notes: notes, Value: secret,
+	})
 	if err != nil {
 		return "", err
 	}
 	id, name := saved.ID, saved.Name
 	env := effectiveVaultEnvKey(saved)
-	injectNote := "；未自动注入（可调用 use_vault_env 或开启保存后自动注入）"
-	if autoInject {
-		if gerr := a.grantVaultEnv(sessionID, name); gerr != nil {
+	injectNote := "；未自动注入（本会话工具环境未就绪时可调用 use_vault_env）"
+	if gerr := a.grantVaultEnv(sessionID, name); gerr != nil {
+		if !errors.Is(gerr, errVaultEnvNoLive) {
 			injectNote = "；自动注入失败: " + gerr.Error()
-		} else {
-			injectNote = fmt.Sprintf("；已注入本会话 Bash 环境变量 $%s", env)
 		}
+	} else {
+		injectNote = fmt.Sprintf("；已注入本会话 Bash 环境变量 $%s", env)
 	}
 	return fmt.Sprintf("已存入本机保险箱：name=%s id=%s url=%s envKey=%s。请改用【本机凭据：%s】引用，勿再复述明文%s。",
 		name, id, url, env, name, injectNote), nil
@@ -183,12 +143,10 @@ func (a *App) AnswerVaultOffer(req protocol.AnswerVaultOfferRequest) error {
 		return wireError(errors.New("缺少请求 id"))
 	}
 	a.vaultOffer.answer(id, vaultOfferAnswer{
-		name:     strings.TrimSpace(req.Name),
 		url:      strings.TrimSpace(req.URL),
 		username: strings.TrimSpace(req.Username),
 		notes:    strings.TrimSpace(req.Notes),
-		envKey:   strings.TrimSpace(req.EnvKey),
-		password: req.Password, // do not trim passwords
+		password: req.Password,
 	})
 	return nil
 }
@@ -264,45 +222,6 @@ func (a *App) vaultNameForCredential(secret, rawURL, username string) string {
 		plain, ok := unprotectSecret(e.ValueProtected)
 		if ok && plain == secret {
 			return e.Name
-		}
-	}
-	return ""
-}
-
-func (a *App) vaultIDByName(name string) string {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return ""
-	}
-	entries := loadRawConfig().VaultEntries
-	idx := findVaultByNameCI(entries, name, "")
-	if idx < 0 {
-		return ""
-	}
-	return entries[idx].ID
-}
-
-func extractHostish(s string) string {
-	s = strings.TrimSpace(s)
-	for _, p := range []string{"http://", "https://"} {
-		if i := strings.Index(s, p); i >= 0 {
-			rest := s[i:]
-			if end := strings.IndexAny(rest, " \t\n\r，。；;"); end > 0 {
-				rest = rest[:end]
-			}
-			return strings.TrimRight(rest, "/")
-		}
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] >= '0' && s[i] <= '9' {
-			j := i
-			for j < len(s) && (s[j] == '.' || s[j] == ':' || (s[j] >= '0' && s[j] <= '9') || (s[j] >= 'a' && s[j] <= 'z') || (s[j] >= 'A' && s[j] <= 'Z') || s[j] == '-') {
-				j++
-			}
-			frag := s[i:j]
-			if strings.Contains(frag, ".") || strings.Contains(frag, ":") {
-				return frag
-			}
 		}
 	}
 	return ""

@@ -3,7 +3,7 @@ package desktop
 // 会话级保险箱 → Bash ToolEnv 注入。
 //
 // engine.Config.ToolEnv 的 map 引用会挂到会话工具上下文；保险箱只在非并发工具确认后
-// 原地增删本会话条目，关闭会话时删除本会话注入的键。
+// 原地增删本会话条目，关闭会话时删除本会话注入的键。只注入密码对应的一个环境变量。
 
 import (
 	"context"
@@ -42,11 +42,11 @@ func newVaultEnvBroker(emit func(string, any)) *vaultEnvBroker {
 	}
 }
 
-func (b *vaultEnvBroker) ask(ctx context.Context, sessionID string, view protocol.VaultEntryView, envKey, usernameEnvKey string) error {
+func (b *vaultEnvBroker) ask(ctx context.Context, sessionID string, view protocol.VaultEntryView, envKey string) error {
 	id := randomID()
 	_, err := b.prompt.ask(ctx, id, protocol.VaultEnvRequest{
 		ID: id, SessionID: sessionID, Name: view.Name,
-		URL: view.URL, Username: view.Username, EnvKey: envKey, UsernameEnvKey: usernameEnvKey,
+		URL: view.URL, Username: view.Username, EnvKey: envKey,
 	})
 	return err
 }
@@ -74,16 +74,11 @@ func (v vaultEnvUser) UseVaultEnv(ctx context.Context, sessionID, nameOrURL stri
 	if err != nil {
 		return "", err
 	}
-	keys, err := vaultEnvKeysForView(view)
+	envKey, err := vaultEnvKeyForView(view)
 	if err != nil {
 		return "", err
 	}
-	envKey := keys[0]
-	usernameEnvKey := ""
-	if len(keys) > 1 {
-		usernameEnvKey = keys[1]
-	}
-	if err := a.vaultEnv.ask(ctx, sessionID, view, envKey, usernameEnvKey); err != nil {
+	if err := a.vaultEnv.ask(ctx, sessionID, view, envKey); err != nil {
 		return "", err
 	}
 	if err := a.grantVaultEnv(sessionID, view.Name); err != nil {
@@ -161,8 +156,7 @@ func (a *App) grantVaultEnv(sessionID, name string) error {
 	if idx < 0 {
 		return errVaultEnvMissing
 	}
-	view := vaultEntryView(cfg.VaultEntries[idx])
-	keys, err := vaultEnvKeysForEntry(cfg.VaultEntries[idx])
+	envKey, err := vaultEnvKeyForEntry(cfg.VaultEntries[idx])
 	if err != nil {
 		return err
 	}
@@ -170,12 +164,12 @@ func (a *App) grantVaultEnv(sessionID, name string) error {
 		if i == idx {
 			continue
 		}
-		otherKeys, err := vaultEnvKeysForEntry(e)
+		otherKey, err := vaultEnvKeyForEntry(e)
 		if err != nil {
 			continue
 		}
-		if conflict := vaultEnvKeyConflict(keys, otherKeys); conflict != "" {
-			return fmt.Errorf("环境变量名 %s 已被凭据 %s 占用", conflict, e.Name)
+		if strings.EqualFold(envKey, otherKey) {
+			return fmt.Errorf("环境变量名 %s 已被凭据 %s 占用", envKey, e.Name)
 		}
 	}
 
@@ -191,22 +185,13 @@ func (a *App) grantVaultEnv(sessionID, name string) error {
 	if e.vaultEnvKeys == nil {
 		e.vaultEnvKeys = map[string]struct{}{}
 	}
-	for _, key := range keys {
-		if _, owned := e.vaultEnvKeys[key]; owned {
-			continue
-		}
-		if _, occupied := e.toolEnvLive[key]; occupied {
-			return fmt.Errorf("环境变量 %s 已被本会话占用，保险箱不会覆盖它", key)
+	if _, owned := e.vaultEnvKeys[envKey]; !owned {
+		if _, occupied := e.toolEnvLive[envKey]; occupied {
+			return fmt.Errorf("环境变量 %s 已被本会话占用，保险箱不会覆盖它", envKey)
 		}
 	}
-	envKey := keys[0]
 	e.toolEnvLive[envKey] = plain
 	e.vaultEnvKeys[envKey] = struct{}{}
-	if len(keys) > 1 {
-		usernameKey := keys[1]
-		e.toolEnvLive[usernameKey] = strings.TrimSpace(view.Username)
-		e.vaultEnvKeys[usernameKey] = struct{}{}
-	}
 	return nil
 }
 

@@ -237,7 +237,7 @@ export function getQuestion(ref: QuestionReference): Promise<QuestionDraft> {
   return call<QuestionDraft>('GetQuestion', ref);
 }
 
-// GetVaultSettings 返回提示保存 / 保存后自动注入与本机凭据存储状态。
+// GetVaultSettings 返回提示保存开关与本机凭据存储状态。
 // kind: query
 export function getVaultSettings(): Promise<VaultSettingsView> {
   return call<VaultSettingsView>('GetVaultSettings');
@@ -705,7 +705,7 @@ export function saveVaultEntry(req: SaveVaultEntryRequest): Promise<VaultList> {
   return call<VaultList>('SaveVaultEntry', req);
 }
 
-// SaveVaultSettings 一次写入「提示保存」与「保存后自动注入」开关。
+// SaveVaultSettings 写入「提示保存密码和密钥」开关。
 // kind: idempotent-set
 export function saveVaultSettings(req: SaveVaultSettingsRequest): Promise<VaultSettingsView> {
   return call<VaultSettingsView>('SaveVaultSettings', req);

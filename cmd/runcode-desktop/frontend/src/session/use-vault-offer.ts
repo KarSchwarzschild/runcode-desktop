@@ -26,8 +26,6 @@ export function useVaultOffer(onError?: (message: string) => void): VaultOfferCo
       url: fields.url,
       username: fields.username,
       notes: fields.notes,
-      envKey: fields.envKey,
-      name: fields.name,
       password: fields.password,
     })
       .then(() => drop(id))

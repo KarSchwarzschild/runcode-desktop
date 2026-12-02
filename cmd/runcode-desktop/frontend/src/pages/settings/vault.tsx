@@ -1,5 +1,5 @@
 // 密码保险箱：本机加密凭据，服务 Bash 访问服务器。
-// 收密：offer_vault_save；用密：use_vault_env。「保存后自动注入」可选。
+// 收密：offer_vault_save（保存后尽量自动注入本会话）；用密：use_vault_env。
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { BTN, BTN_DANGER, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'
@@ -128,11 +128,11 @@ export function VaultSection() {
     }
   }
 
-  const persistSettings = async (next: { offerSave: boolean; autoLogin: boolean }) => {
+  const toggleOffer = async (next: boolean) => {
     setBusy(true)
     setError('')
     try {
-      setSettings(await saveVaultSettings(next))
+      setSettings(await saveVaultSettings({ offerSave: next }))
     } catch (e) {
       setError(errText(e))
     } finally {
@@ -143,9 +143,9 @@ export function VaultSection() {
   return (
     <Section title="密码保险箱">
       <p className="text-[12px] text-muted -mt-1.5">
-        凭据仅加密保存在本机，供 Bash 脚本访问服务器。保存本身不等于已注入；开启「保存后自动注入本会话」或确认
+        凭据仅加密保存在本机。模型确认保存后会尽量注入本会话 Bash 环境变量；也可随时用
         <code className="font-mono text-[11px]"> use_vault_env </code>
-        后，本会话 Bash 可读取对应环境变量，模型看不到明文。
+        再次注入。模型看不到明文。
       </p>
 
       <div className="flex gap-2">
@@ -226,30 +226,7 @@ export function VaultSection() {
             </span>
             <Toggle
               on={settings?.offerSave ?? true}
-              onChange={(v) =>
-                void persistSettings({
-                  offerSave: v,
-                  autoLogin: settings?.autoLogin ?? false,
-                })
-              }
-              disabled={busy || !settings}
-            />
-          </label>
-          <label className="flex items-center justify-between gap-3 cursor-pointer">
-            <span className="min-w-0">
-              <span className="text-[13px]">保存后自动注入本会话</span>
-              <span className="block text-[12px] text-muted mt-0.5">
-                开启后，确认保存凭据时自动把密码或密钥注入当前会话 Bash 环境变量。这只代表变量可读取，不代表已经登录成功；新开会话不会继承。
-              </span>
-            </span>
-            <Toggle
-              on={settings?.autoLogin ?? false}
-              onChange={(v) =>
-                void persistSettings({
-                  offerSave: settings?.offerSave ?? true,
-                  autoLogin: v,
-                })
-              }
+              onChange={(v) => void toggleOffer(v)}
               disabled={busy || !settings}
             />
           </label>
