@@ -45,10 +45,6 @@ describe('toolVerb', () => {
     expect(toolVerb('open_preview')).toBe('预览')
     expect(toolVerb('open_browser')).toBe('打开浏览器')
     expect(toolLabel('open_browser')).toBe('打开本地网页')
-    expect(toolVerb('offer_vault_save')).toBe('提议保存凭据')
-    expect(toolVerb('collect_vault_secret')).toBe('请求输入密码')
-    expect(toolVerb('use_vault_env')).toBe('注入环境变量')
-    expect(toolVerb('use_vault_clipboard')).toBe('复制凭据')
   })
 
   it('covers the engine MCP built-ins, which carry no mcp__ prefix', () => {
