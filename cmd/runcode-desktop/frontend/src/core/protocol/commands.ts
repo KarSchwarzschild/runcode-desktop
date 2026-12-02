@@ -5,7 +5,7 @@
 // Regenerate with: go run ./tools/protogen
 
 import { Call } from '@wailsio/runtime';
-import type { AgentList, AgentSaveRequest, ArtifactReference, ChatPrefEntry, ChatPrefsView, CodexDeviceCode, CodexModel, CodexStatus, CompactResult, ContextAuditInfo, CustomModel, DeleteChatPrefRequest, DirectoryAccessRequest, DirectoryAccessView, EditDiff, EditRecord, Info, MCPServerInfo, MCPServerInput, McpMarketEntry, MemoryInfo, ModelContextView, ModelReference, OpenSessionInfo, PassportModel, PassportStatus, PassportTenant, PlanApproveRequest, PlanApproveResult, PlanDoc, PlanRun, ProjectContextInfo, QuestionDraft, QuestionReceipt, QuestionReference, RecorderDeviceList, RecorderSettings, RecordingInfo, ResumedSession, RuntimeInfo, SaveChatPrefRequest, SaveCustomModelRequest, SaveModelContextSettingsRequest, SaveSettingsRequest, SaveVisionSettingsRequest, SecretStorage, SessionInfo, SessionSummary, SetPlatformImageCapabilityRequest, SettingsView, SkillList, SkillMarketPage, SkillSaveRequest, StartRecordingRequest, StartSessionRequest, SubmitQuestionRequest, ToolInfo, UpdateChatPrefRequest, UpdateInfo, VisionSettings } from './types';
+import type { AgentList, AgentSaveRequest, ArtifactReference, CodexDeviceCode, CodexModel, CodexStatus, CompactResult, ContextAuditInfo, CustomModel, DirectoryAccessRequest, DirectoryAccessView, EditDiff, EditRecord, Info, MCPServerInfo, MCPServerInput, McpMarketEntry, MemoryInfo, ModelContextView, ModelReference, OpenSessionInfo, PassportModel, PassportStatus, PassportTenant, PlanApproveRequest, PlanApproveResult, PlanDoc, PlanRun, ProjectContextInfo, QuestionDraft, QuestionReceipt, QuestionReference, RecorderDeviceList, RecorderSettings, RecordingInfo, ResumedSession, RuntimeInfo, SaveCustomModelRequest, SaveMemoryRequest, SaveModelContextSettingsRequest, SaveSettingsRequest, SaveVisionSettingsRequest, SecretStorage, SessionInfo, SessionSummary, SetPlatformImageCapabilityRequest, SettingsView, SkillList, SkillMarketPage, SkillSaveRequest, StartRecordingRequest, StartSessionRequest, SubmitQuestionRequest, ToolInfo, UpdateInfo, VisionSettings } from './types';
 
 // APP 是 desktop.App 在 Wails v3 绑定表里的全限定名。v3 按
 // "<包路径>.<类型>.<方法>" 定位方法(pkg/application/bindings.go 的 fqn)。
@@ -131,12 +131,6 @@ export function contextAuditStatus(): Promise<ContextAuditInfo> {
 // kind: idempotent-set
 export function deleteAgent(name: string, scope: string): Promise<AgentList> {
   return call<AgentList>('DeleteAgent', name, scope);
-}
-
-// DeleteChatPref 按 ID+修订号删除。
-// kind: idempotent-set
-export function deleteChatPref(req: DeleteChatPrefRequest): Promise<void> {
-  return call<void>('DeleteChatPref', req);
 }
 
 // DeleteCustomModel 按名称删除，返回最新列表。未知名称是幂等 no-op。
@@ -275,12 +269,6 @@ export function interrupt(sessionID: string): Promise<void> {
 // kind: query
 export function listAgents(): Promise<AgentList> {
   return call<AgentList>('ListAgents');
-}
-
-// ListChatPrefs 返回「我的聊天偏好」全量列表与总开关（管理页用；装载筛选在切片 C）。
-// kind: query
-export function listChatPrefs(): Promise<ChatPrefsView> {
-  return call<ChatPrefsView>('ListChatPrefs');
 }
 
 // ListCustomModels 返回脱敏后的自定义模型列表。连接密钥只在后端解析会话时 解密，前端仅知道是否已配置，不能读取明文或落盘密文。
@@ -619,12 +607,6 @@ export function saveAgent(req: AgentSaveRequest): Promise<AgentList> {
   return call<AgentList>('SaveAgent', req);
 }
 
-// SaveChatPref 从来源 session+question 校验后写入一条偏好。 Workspace 必须与来源会话 CWD 规范化后一致——弹窗打开时前端锁住的工作区； 用户切到另一项目再点确认时拒绝，避免把 A 的条写成 B。
-// kind: trigger
-export function saveChatPref(req: SaveChatPrefRequest): Promise<ChatPrefEntry> {
-  return call<ChatPrefEntry>('SaveChatPref', req);
-}
-
 // SaveCustomModel 新增或修改一个自定义模型，返回最新的脱敏列表。编辑时 OriginalName 定位原记录；APIKey 留空保留旧密钥，只有 ClearAPIKey 才清除。
 // kind: idempotent-set
 export function saveCustomModel(req: SaveCustomModelRequest): Promise<CustomModel[] | null> {
@@ -635,6 +617,12 @@ export function saveCustomModel(req: SaveCustomModelRequest): Promise<CustomMode
 // kind: idempotent-set
 export function saveMCPServer(in_: MCPServerInput): Promise<void> {
   return call<void>('SaveMCPServer', in_);
+}
+
+// SaveMemory 整表替换某一作用域的记忆条目（记忆页编辑/删除）。
+// kind: idempotent-set
+export function saveMemory(req: SaveMemoryRequest): Promise<MemoryInfo> {
+  return call<MemoryInfo>('SaveMemory', req);
 }
 
 // SaveModelContextSettings only persists a preference; it never interrupts a turn.
@@ -713,12 +701,6 @@ export function setActiveTenant(tenantID: string): Promise<void> {
 // kind: idempotent-set
 export function setAgentEnabled(name: string, scope: string, enabled: boolean): Promise<void> {
   return call<void>('SetAgentEnabled', name, scope, enabled);
-}
-
-// SetChatPrefsPersonalized 开关「个性化使用」。关闭不删数据；新会话不再装载（切片 C）。
-// kind: idempotent-set
-export function setChatPrefsPersonalized(enabled: boolean): Promise<ChatPrefsView> {
-  return call<ChatPrefsView>('SetChatPrefsPersonalized', enabled);
 }
 
 // SetContextAudit 开关上下文审核并持久化。仅测试版构建允许开启；关闭总是允许 （正式版里它本来就不可能开着）。运行态先行、持久化随后：持久化失败会回滚刚 打开的运行态，保证界面所见与重启后的行为一致。
@@ -827,12 +809,6 @@ export function submitQuestion(req: SubmitQuestionRequest): Promise<QuestionRece
 // kind: trigger
 export function switchModel(sessionID: string, kind: string, name: string): Promise<SessionInfo> {
   return call<SessionInfo>('SwitchModel', sessionID, kind, name);
-}
-
-// UpdateChatPref 按 ID+修订号更新文案或启用状态。
-// kind: idempotent-set
-export function updateChatPref(req: UpdateChatPrefRequest): Promise<ChatPrefEntry> {
-  return call<ChatPrefEntry>('UpdateChatPref', req);
 }
 
 // UpdateStatus returns the current update snapshot without network access.

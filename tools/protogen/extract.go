@@ -129,8 +129,7 @@ var fieldTypeOverrides = map[string]map[string]string{
 	// 运行时环境那一节同理：每行按 stage 分支渲染，收窄成联合之后，新加一个阶段
 	// 却忘了画它就是编译错误，而不是一片安静的空白。
 	"RuntimePack": {"id": "RuntimePackId", "stage": "RuntimeStage"},
-	"ChatPrefEntry":       {"scope": "ChatPrefScope"},
-	"SaveChatPrefRequest": {"scope": "ChatPrefScope"},
+	"SaveMemoryRequest": {"scope": "MemoryScope"},
 }
 
 // constGroupSpec describes one Go constant-prefix group emitted as a TS const
@@ -214,9 +213,9 @@ var constGroupSpecs = []constGroupSpec{
 		unionDoc: "RuntimeStage is the closed set of install stages — the shell drives this pipeline itself, so an unknown value is a bug, not a newer peer.",
 	},
 	{
-		goPrefix: "ChatPrefScope", constName: "ChatPrefScopes", unionName: "ChatPrefScope", open: false,
-		doc:      "Scopes for confirmed chat preferences (project vs user-local).",
-		unionDoc: "ChatPrefScope is the closed set of preference scopes — unknown values are a client bug.",
+		goPrefix: "MemoryScope", constName: "MemoryScopes", unionName: "MemoryScope", open: false,
+		doc:      "Scopes for agent memory.md (user-global vs project-local).",
+		unionDoc: "MemoryScope is the closed set of memory scopes — unknown values are a client bug.",
 	},
 }
 

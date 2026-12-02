@@ -36,10 +36,10 @@ it('only identified questions expose retry actions, disabled during work', () =>
 
 it('renders question actions as icons with tooltips and screen-reader labels', () => {
   const action = () => {}
-  const html = renderToStaticMarkup(<BlockView block={{ kind: 'user', id: 'row', questionId: 'question', text: '提问', ts: '' }} onRetryQuestion={action} onEditQuestion={action} onSaveChatPref={action} />)
+  const html = renderToStaticMarkup(<BlockView block={{ kind: 'user', id: 'row', questionId: 'question', text: '提问', ts: '' }} onRetryQuestion={action} onEditQuestion={action} />)
   const buttons = html.match(/<button[^>]*>[\s\S]*?<\/button>/g) ?? []
-  expect(buttons).toHaveLength(3)
-  for (const [index, label] of ['重新生成', '修改后重试', '记为偏好'].entries()) {
+  expect(buttons).toHaveLength(2)
+  for (const [index, label] of ['重新生成', '修改后重试'].entries()) {
     const button = buttons[index]
     expect(button).toContain('<svg')
     expect(button).toContain('aria-hidden="true"')
@@ -48,10 +48,5 @@ it('renders question actions as icons with tooltips and screen-reader labels', (
     const visible = button.replace(/<span class="sr-only">[^<]*<\/span>/g, '').replace(/<[^>]*>/g, '')
     expect(visible).toBe('')
   }
-})
-
-it('hides chat-pref action when callback is omitted', () => {
-  const action = () => {}
-  const html = renderToStaticMarkup(<BlockView block={{ kind: 'user', id: 'row', questionId: 'question', text: '提问', ts: '' }} onRetryQuestion={action} onEditQuestion={action} />)
   expect(html).not.toContain('记为偏好')
 })

@@ -20,11 +20,10 @@ import { AgentTaskCard } from './agent-task'
 import { ExecutionCard } from './execution-card'
 import { RecordingCard } from './recorder-card'
 
-export function BlockView({ block, onOpenFile, resolveFile, onGenerateMinutes, onRetryQuestion, onEditQuestion, onSaveChatPref, questionActionsDisabled }: {
+export function BlockView({ block, onOpenFile, resolveFile, onGenerateMinutes, onRetryQuestion, onEditQuestion, questionActionsDisabled }: {
   block: Block
   onRetryQuestion?: (id: string) => void
   onEditQuestion?: (id: string) => void
-  onSaveChatPref?: (id: string, text: string) => void
   questionActionsDisabled?: boolean
   onOpenFile?: (relPath: string) => void
   resolveFile?: (token: string) => string | null
@@ -50,7 +49,7 @@ export function BlockView({ block, onOpenFile, resolveFile, onGenerateMinutes, o
             )}
             {block.text && <div className="whitespace-pre-wrap break-words">{block.text}</div>}
           </div>
-          {block.questionId && (onRetryQuestion || onEditQuestion || onSaveChatPref) && (
+          {block.questionId && (onRetryQuestion || onEditQuestion) && (
             <div className="flex items-center opacity-60 group-hover:opacity-100 focus-within:opacity-100">
               <GhostBtn disabled={questionActionsDisabled} onClick={() => onRetryQuestion?.(block.questionId!)} title="重新生成：从这条提问重新开始；原记录保留，文件不会撤销">
                 <Icon name="refresh" size={16} />
@@ -60,12 +59,6 @@ export function BlockView({ block, onOpenFile, resolveFile, onGenerateMinutes, o
                 <Icon name="pencil" size={16} />
                 <span className="sr-only">修改后重试</span>
               </GhostBtn>
-              {onSaveChatPref && (
-                <GhostBtn disabled={questionActionsDisabled} onClick={() => onSaveChatPref(block.questionId!, block.text)} title="记为偏好：经确认后写入本机偏好库，不调用模型">
-                  <Icon name="book" size={16} />
-                  <span className="sr-only">记为偏好</span>
-                </GhostBtn>
-              )}
             </div>
           )}
         </div>

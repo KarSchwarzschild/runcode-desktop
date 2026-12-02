@@ -28,11 +28,10 @@ export function ChatPane({
   scrollRef, onScroll,
   onAnswer, onOpenFile, onReviewEdit, onUndoEdit, resolveFile,
   recorderCard,
-  onGenerateMinutes, onRetryQuestion, onEditQuestion, onSaveChatPref, questionActionsDisabled,
+  onGenerateMinutes, onRetryQuestion, onEditQuestion, questionActionsDisabled,
 }: {
   onRetryQuestion?: (id: string) => void
   onEditQuestion?: (id: string) => void
-  onSaveChatPref?: (id: string, text: string) => void
   questionActionsDisabled?: boolean
   blocks: Block[]
   busy: boolean
@@ -144,7 +143,7 @@ export function ChatPane({
               <BotRow key={g.id}><AgentTaskGroup tasks={g.tasks} /></BotRow>
             ) : (
               <div key={g.block.id}>
-                <BlockView onRetryQuestion={onRetryQuestion} onEditQuestion={onEditQuestion} onSaveChatPref={onSaveChatPref} questionActionsDisabled={questionActionsDisabled} block={g.block} onOpenFile={onOpenFile} resolveFile={resolveFile} onGenerateMinutes={onGenerateMinutes} />
+                <BlockView onRetryQuestion={onRetryQuestion} onEditQuestion={onEditQuestion} questionActionsDisabled={questionActionsDisabled} block={g.block} onOpenFile={onOpenFile} resolveFile={resolveFile} onGenerateMinutes={onGenerateMinutes} />
                 {g.block.kind === 'assistant' && (
                   <ReplyArtifacts text={g.block.text} files={files} tabs={tabs} onOpen={onOpenFile} />
                 )}

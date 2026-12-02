@@ -703,6 +703,9 @@ const harmAutoAllowLimit = 1000
 func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opts *engine.Options) {
 	// Audit uses the request observer; turn results need no retained snapshots.
 	opts.OmitRequestSnapshots = true
+	// 主会话记忆指引：空 memory.md 时引擎不注入 Format 段，靠这段催 Remember，
+	// 并区分「明确要记 → 立刻写」与「疑似偏好/约定 → 先问再写」。
+	appendMainSystemPrompt(opts, memoryGuidancePrompt)
 	account := ""
 	if cfg.TokenSource != nil && a.tokens != nil {
 		account = a.tokens.loginEpoch()
@@ -850,10 +853,6 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 		mergeToolEnv(cfg, env)
 	}
 	appendSystemPrompt(cfg, a.platformPrivilegePrompt())
-
-	// 我的聊天偏好：仅合格本机主会话经 MainSystemPromptAppend 注入（子代理不继承）。
-	// 闸门失败或总开关关闭时静默跳过；不写用户消息 / journal / 旧 memory。
-	a.applyChatPrefInject(sctx.ID, cfg, opts)
 
 	// Fresh edit store per session ("已编辑" undo/review), bound to the
 	// session's edit directory before the first tool can run.

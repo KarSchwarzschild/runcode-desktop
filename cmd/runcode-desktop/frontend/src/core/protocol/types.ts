@@ -153,14 +153,14 @@ export const RuntimeStages = {
 // RuntimeStage is the closed set of install stages — the shell drives this pipeline itself, so an unknown value is a bug, not a newer peer.
 export type RuntimeStage = (typeof RuntimeStages)[keyof typeof RuntimeStages];
 
-// Mirrors the protocol.ChatPrefScope* constants. Scopes for confirmed chat preferences (project vs user-local).
-export const ChatPrefScopes = {
+// Mirrors the protocol.MemoryScope* constants. Scopes for agent memory.md (user-global vs project-local).
+export const MemoryScopes = {
   Project: 'project',
   User: 'user',
 } as const;
 
-// ChatPrefScope is the closed set of preference scopes — unknown values are a client bug.
-export type ChatPrefScope = (typeof ChatPrefScopes)[keyof typeof ChatPrefScopes];
+// MemoryScope is the closed set of memory scopes — unknown values are a client bug.
+export type MemoryScope = (typeof MemoryScopes)[keyof typeof MemoryScopes];
 
 // Mirrors protocol.AgentInfo. AgentInfo is one sub-agent for the UI's sub-agent manager.
 export interface AgentInfo {
@@ -247,23 +247,6 @@ export interface AssistantDelta {
   text: string;
 }
 
-// Mirrors protocol.ChatPrefEntry. ChatPrefEntry 是一条用户确认过的聊天偏好。 只保留管理与装载所需字段：不存原句副本、附件、助手回复或向量。 SourceSessionID / SourceQuestionID 仅在保存校验时使用，持久化后可空（首期可不回写来源）。
-export interface ChatPrefEntry {
-  id: string;
-  text: string;
-  scope: ChatPrefScope;
-  projectId?: string;
-  enabled: boolean;
-  revision: number;
-  updatedAt: string;
-}
-
-// Mirrors protocol.ChatPrefsView. ChatPrefsView 是记忆页与装载侧共用的列表视图。
-export interface ChatPrefsView {
-  personalizedEnabled: boolean;
-  entries: ChatPrefEntry[] | null;
-}
-
 // Mirrors protocol.CodexDeviceCode. CodexDeviceCode 是发起登录后要展示给用户的东西：把 UserCode 显示出来，让他在 VerificationURL 那个页面里输入。ExpiresAt 之后这串码作废，要重新发起。
 export interface CodexDeviceCode {
   userCode: string;
@@ -329,12 +312,6 @@ export interface CustomModel {
   authMode?: string;
   apiKey?: string;
   apiKeyProtected?: string;
-}
-
-// Mirrors protocol.DeleteChatPrefRequest. DeleteChatPrefRequest 按 ID + 修订号删除。
-export interface DeleteChatPrefRequest {
-  id: string;
-  revision: number;
 }
 
 // Mirrors protocol.DirectoryAccessChanged. DirectoryAccessChanged invalidates the directory view for one workspace.
@@ -860,15 +837,6 @@ export interface RuntimePack {
   needsAuthorize: boolean;
 }
 
-// Mirrors protocol.SaveChatPrefRequest. SaveChatPrefRequest 从一条已落盘的本人提问确认保存偏好。 SessionID + QuestionID 绑定来源；Workspace 是弹窗打开时锁定的工作区规范化路径—— 保存时必须与来源会话 CWD 一致，防止切到项目 B 后把 A 的条写成 B。
-export interface SaveChatPrefRequest {
-  sessionId: string;
-  questionId: string;
-  workspace: string;
-  text: string;
-  scope: ChatPrefScope;
-}
-
 // Mirrors protocol.SaveCustomModelRequest. SaveCustomModelRequest 新增或修改一个自定义模型。编辑时 OriginalName 定位旧 记录；APIKey 留空表示保留旧密钥，ClearAPIKey 才显式清除，两者不能同时使用。
 export interface SaveCustomModelRequest {
   supportsImages?: boolean;
@@ -881,6 +849,12 @@ export interface SaveCustomModelRequest {
   authMode?: string;
   apiKey?: string;
   clearAPIKey?: boolean;
+}
+
+// Mirrors protocol.SaveMemoryRequest. SaveMemoryRequest replaces one scope's entry list (edit/delete from the memory page).
+export interface SaveMemoryRequest {
+  scope: MemoryScope;
+  entries: string[] | null;
 }
 
 // Mirrors protocol.SaveModelContextSettingsRequest. SaveModelContextSettingsRequest replaces or clears one model preference.
@@ -1119,14 +1093,6 @@ export interface TurnError {
 
 // Mirrors protocol.TurnQueued. TurnQueued announces that a submitted turn is waiting for a concurrency slot.
 export interface TurnQueued {
-}
-
-// Mirrors protocol.UpdateChatPrefRequest. UpdateChatPrefRequest 按 ID + 修订号更新一条偏好（冲突时拒绝覆盖）。
-export interface UpdateChatPrefRequest {
-  id: string;
-  revision: number;
-  text?: string;
-  enabled?: boolean;
 }
 
 // Mirrors protocol.UpdateInfo. UpdateInfo 是更新器的完整状态，也是唯一的对外形状。 它同时是 UpdateStatus()（纯读，不联网）的返回值和 EventUpdate 的载荷：读一次拿到 的东西和后续推送过来的东西是同一种，前端不必为「初始态」和「更新态」写两套解析。
