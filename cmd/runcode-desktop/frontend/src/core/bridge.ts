@@ -147,7 +147,6 @@ export {
   deleteSkill,
   deleteVaultEntry,
   getVaultSettings,
-  peekVaultSecret,
   importAgent,
   importSkill,
   injectMessage,

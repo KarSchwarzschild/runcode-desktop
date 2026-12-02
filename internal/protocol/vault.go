@@ -63,7 +63,7 @@ type SetVaultAutoLoginRequest struct {
 	AutoLogin bool `json:"autoLogin"`
 }
 
-// PeekVaultSecretRequest 用户在设置详情中主动窥视已存密码。
+// PeekVaultSecretRequest 曾用于设置详情窥视已存密码；产品已取消预览，宿主一律拒绝。
 type PeekVaultSecretRequest struct {
 	ID string `json:"id"`
 }

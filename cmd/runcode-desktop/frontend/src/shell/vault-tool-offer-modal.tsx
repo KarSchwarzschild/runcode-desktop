@@ -1,8 +1,8 @@
 // 模型 offer_vault_save 确认窗：与设置页详情同形（网站/用户名/密码/备注）。
+// 产品约束：密码只显示掩码，无眼睛图标、不可预览明文。
 import { useEffect, useState, type ReactNode } from 'react'
 import { BTN, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'
-import { Icon } from '@/ui/icons'
 import { isComposingKey } from '@/ui/keys'
 import type { VaultOfferRequest } from '@/core/bridge'
 
@@ -33,22 +33,13 @@ export function VaultToolOfferModal({
   const [username, setUsername] = useState(req.username || '')
   const [notes, setNotes] = useState(req.notes || req.label || '')
   const [busy, setBusy] = useState(false)
-  const [peeking, setPeeking] = useState(false)
 
   useEffect(() => {
     setUrl(req.url || '')
     setUsername(req.username || '')
     setNotes(req.notes || req.label || '')
     setBusy(false)
-    setPeeking(false)
   }, [req.id, req.url, req.username, req.notes, req.label, req.secret])
-
-  useEffect(() => {
-    if (!peeking) return
-    const hide = () => setPeeking(false)
-    window.addEventListener('blur', hide)
-    return () => window.removeEventListener('blur', hide)
-  }, [peeking])
 
   const canSave = url.trim().length > 0 && !busy
 
@@ -62,8 +53,6 @@ export function VaultToolOfferModal({
       name: req.name,
     })
   }
-
-  const stopPeek = () => setPeeking(false)
 
   return (
     <div className="fixed inset-0 bg-[rgba(30,33,50,0.32)] backdrop-blur-[2px] flex items-center justify-center z-30 anim-rise">
@@ -104,28 +93,13 @@ export function VaultToolOfferModal({
         </FieldRow>
 
         <FieldRow label="密码">
-          <div className="relative min-w-0">
-            <input
-              className={`${FIELD} pr-9 font-mono`}
-              type={peeking ? 'text' : 'password'}
-              readOnly
-              value={peeking ? req.secret : '••••••••'}
-              tabIndex={-1}
-            />
-            <button
-              type="button"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink p-1"
-              title="按住查看"
-              disabled={busy}
-              onMouseDown={() => setPeeking(true)}
-              onMouseUp={stopPeek}
-              onMouseLeave={stopPeek}
-              onTouchStart={(e) => { e.preventDefault(); setPeeking(true) }}
-              onTouchEnd={stopPeek}
-            >
-              <Icon name="eye" size={14} />
-            </button>
-          </div>
+          <input
+            className={`${FIELD} font-mono`}
+            type="password"
+            readOnly
+            value="••••••••"
+            tabIndex={-1}
+          />
         </FieldRow>
 
         <FieldRow label="备注">

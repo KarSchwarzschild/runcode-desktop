@@ -1,11 +1,10 @@
 // 缺密收密：用户可编辑密码，布局对齐设置详情（图二）。
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+// 产品约束：密码框无眼睛图标、不可切换明文预览。
+import { useEffect, useState, type ReactNode } from 'react'
 import { BTN, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'
-import { Icon } from '@/ui/icons'
 import { isComposingKey } from '@/ui/keys'
 import type { VaultCollectRequest } from '@/core/bridge'
-import { createHoldRevealController } from './vault-peek'
 
 const FIELD = `${FIELD_CLS} w-full box-border`
 const LABEL_W = 'w-[84px] flex-none text-[12px] text-muted leading-none pt-2.5'
@@ -41,39 +40,16 @@ export function VaultCollectModal({
   const [notes, setNotes] = useState(req.notes || '')
   const [envKey, setEnvKey] = useState(req.envKey || '')
   const [password, setPassword] = useState('')
-  const [peeking, setPeeking] = useState(false)
   const [busy, setBusy] = useState(false)
-  const hold = useRef(createHoldRevealController()).current
 
   useEffect(() => {
-    hold.end()
     setUrl(req.url || '')
     setUsername(req.username || '')
     setNotes(req.notes || '')
     setEnvKey(req.envKey || '')
     setPassword('')
-    setPeeking(false)
     setBusy(false)
-  }, [req.id, req.url, req.username, req.notes, req.envKey, hold])
-
-  useEffect(() => {
-    const hide = () => {
-      hold.end()
-      setPeeking(false)
-    }
-    window.addEventListener('blur', hide)
-    return () => window.removeEventListener('blur', hide)
-  }, [hold])
-
-  const startPeek = () => {
-    hold.begin()
-    setPeeking(true)
-  }
-
-  const endPeek = () => {
-    hold.end()
-    setPeeking(false)
-  }
+  }, [req.id, req.url, req.username, req.notes, req.envKey])
 
   const canSave = url.trim().length > 0 && password.length > 0 && !busy
 
@@ -122,30 +98,14 @@ export function VaultCollectModal({
           <input className={FIELD} value={username} onChange={(e) => setUsername(e.target.value)} placeholder="可选" />
         </FieldRow>
         <FieldRow label="密码">
-          <div className="relative min-w-0">
-            <input
-              className={`${FIELD} pr-9 font-mono`}
-              type={peeking ? 'text' : 'password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="必填"
-              autoComplete="new-password"
-            />
-            <button
-              type="button"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink p-1"
-              title="按住查看"
-              onPointerDown={(e) => {
-                e.preventDefault()
-                startPeek()
-              }}
-              onPointerUp={endPeek}
-              onPointerCancel={endPeek}
-              onPointerLeave={endPeek}
-            >
-              <Icon name="eye" size={14} />
-            </button>
-          </div>
+          <input
+            className={`${FIELD} font-mono`}
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="必填"
+            autoComplete="new-password"
+          />
         </FieldRow>
         <FieldRow label="环境变量">
           <input

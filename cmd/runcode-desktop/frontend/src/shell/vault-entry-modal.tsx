@@ -1,11 +1,9 @@
 // 密码保险箱详情：URL + 用户名 + 密码 + 备注；无站点图标；标签列固定宽，输入框左缘对齐。
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+// 产品约束：已存密码不允许预览（无眼睛图标、不调 PeekVaultSecret）。
+import { type ReactNode } from 'react'
 import { BTN, BTN_DANGER, BTN_PRIMARY } from '@/ui/tokens'
 import { FIELD_CLS } from '@/ui/fields'
-import { InlineError } from '@/ui/feedback'
-import { Icon } from '@/ui/icons'
-import { errText, peekVaultSecret, type VaultEntryView } from '@/core/bridge'
-import { createHoldRevealController } from './vault-peek'
+import { type VaultEntryView } from '@/core/bridge'
 
 export type VaultEntryDraft = {
   id: string
@@ -65,66 +63,18 @@ export function VaultEntryModal({
 }) {
   const isNew = !draft.id
   const writable = editing || isNew
-  const [peek, setPeek] = useState('')
-  const [peekErr, setPeekErr] = useState('')
-  const [showPlain, setShowPlain] = useState(false)
-  const hold = useRef(createHoldRevealController()).current
-
-  useEffect(() => {
-    hold.end()
-    setPeek('')
-    setPeekErr('')
-    setShowPlain(false)
-  }, [draft.id, editing, hold])
-
-  useEffect(() => {
-    const hide = () => {
-      hold.end()
-      setShowPlain(false)
-      setPeek('')
-    }
-    window.addEventListener('blur', hide)
-    return () => window.removeEventListener('blur', hide)
-  }, [hold])
 
   const canSave =
     draft.url.trim().length > 0 &&
     (isNew ? draft.value.length > 0 : true) &&
     !busy
 
+  // 查看态只显示掩码；编辑/新建才可输入（仍为 password，无明文切换）。
   const passwordDisplay = writable
     ? draft.value
-    : showPlain
-      ? peek
-      : draft.id
-        ? '••••••••'
-        : ''
-
-  const startPeek = async () => {
-    const token = hold.begin()
-    if (!draft.id || writable) {
-      setShowPlain(true)
-      return
-    }
-    setPeekErr('')
-    try {
-      const r = await peekVaultSecret({ id: draft.id })
-      if (hold.canApply(token)) {
-        setPeek(r?.value ?? '')
-        setShowPlain(true)
-      }
-    } catch (e) {
-      if (hold.canApply(token)) {
-        setPeekErr(errText(e))
-      }
-    }
-  }
-
-  const endPeek = () => {
-    hold.end()
-    setShowPlain(false)
-    setPeek('')
-  }
+    : draft.id
+      ? '••••••••'
+      : ''
 
   return (
     <div
@@ -160,33 +110,16 @@ export function VaultEntryModal({
         </FieldRow>
 
         <FieldRow label="密码">
-          <div className="relative min-w-0">
-            <input
-              className={`${FIELD} pr-9`}
-              type={showPlain ? 'text' : 'password'}
-              autoComplete="new-password"
-              disabled={!writable}
-              value={passwordDisplay}
-              onChange={(e) => onChange({ ...draft, value: e.target.value })}
-              placeholder={isNew ? '必填' : editing ? '留空则保留原密码' : ''}
-              readOnly={!writable}
-            />
-            <button
-              type="button"
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink p-1"
-              title="按住查看"
-              onPointerDown={(e) => {
-                e.preventDefault()
-                void startPeek()
-              }}
-              onPointerUp={endPeek}
-              onPointerCancel={endPeek}
-              onPointerLeave={endPeek}
-            >
-              <Icon name="eye" size={14} />
-            </button>
-          </div>
-          {peekErr && <div className="mt-1"><InlineError variant="text">{peekErr}</InlineError></div>}
+          <input
+            className={FIELD}
+            type="password"
+            autoComplete="new-password"
+            disabled={!writable}
+            value={passwordDisplay}
+            onChange={(e) => onChange({ ...draft, value: e.target.value })}
+            placeholder={isNew ? '必填' : editing ? '留空则保留原密码' : ''}
+            readOnly={!writable}
+          />
         </FieldRow>
 
         <FieldRow label="环境变量">
