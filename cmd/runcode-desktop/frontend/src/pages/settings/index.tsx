@@ -65,10 +65,9 @@ export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchMod
 
   useEffect(() => {
     listCustomModels().then((l) => setCustomModels(l ?? [])).catch(() => {})
-    contextAuditStatus().then((info) => setAuditSupported(!!info?.supported)).catch(() => setAuditSupported(false))
+    contextAuditStatus().then((s) => setAuditSupported(!!s?.supported)).catch(() => setAuditSupported(false))
   }, [])
 
-  // 会话权限模式以活会话为准，进入页或会话切换时对齐基线。
   useEffect(() => {
     if (!info?.permissionMode) return
     setPermissionMode(info.permissionMode)
@@ -85,6 +84,12 @@ export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchMod
     const next = resolveVisibleSection(activeId, visible)
     if (next && next !== activeId) setActiveId(next)
   }, [activeId, visible])
+
+  function navigateTo(id: SettingsSectionId) {
+    setError('')
+    setStatus('')
+    setActiveId(id)
+  }
 
   const switchOpts = toModelOptions(platformModels, customModels)
   const modelOpts = toModelOptions(platformModels, [])
@@ -240,7 +245,7 @@ export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchMod
   return (
     <div className="settings-layout">
       <div className="settings-nav-column">
-        <SettingsNavigation categories={categories} activeId={activeId} onNavigate={setActiveId} />
+        <SettingsNavigation categories={categories} activeId={activeId} onNavigate={navigateTo} />
       </div>
       <div className="settings-content-scroll">
         <div className="settings-content">

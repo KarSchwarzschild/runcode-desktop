@@ -1,14 +1,9 @@
-// 设置目录：一级灰字不可点；二级带图标、与一级左对齐；点击切换右侧单卡。
 import { useEffect, useRef } from 'react'
 import { Icon } from '@/ui/icons'
-import {
-  type SettingsCategory,
-  type SettingsSectionId,
-} from './navigation-model'
+import { type SettingsCategory, type SettingsSectionId } from './navigation-model'
 import { SettingsSearch } from './settings-search'
 import './settings.css'
 
-// 图标只用原始 main 已有的名字；mail / image-generation 预留但默认隐藏。
 const SECTION_ICONS: Record<SettingsSectionId, string> = {
   passport: 'bot',
   login: 'logout',
