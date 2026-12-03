@@ -14,13 +14,6 @@ import (
 	"gitlab.ouc-online.com.cn/aibase/agentloop/executil"
 )
 
-// Hooks for tests. Production leaves them nil so real helpers run.
-var (
-	sidecarInstallDirForTest func() (string, error)
-	npmInstallForTest        func(context.Context, string) error
-	resolveExistingForTest   func() (string, error)
-)
-
 var ensureMu sync.Mutex
 
 // EnsureSidecar returns a directory that contains server.mjs and
@@ -63,16 +56,10 @@ func EnsureSidecar(ctx context.Context) (string, error) {
 }
 
 func resolveExisting() (string, error) {
-	if resolveExistingForTest != nil {
-		return resolveExistingForTest()
-	}
 	return ResolveSidecarDir()
 }
 
 func sidecarInstallDir() (string, error) {
-	if sidecarInstallDirForTest != nil {
-		return sidecarInstallDirForTest()
-	}
 	return DefaultSidecarInstallDir()
 }
 
@@ -134,9 +121,6 @@ func materializeSidecar(dir string) error {
 }
 
 func runNPMInstall(ctx context.Context, dir string) error {
-	if npmInstallForTest != nil {
-		return npmInstallForTest(ctx, dir)
-	}
 	return npmCI(ctx, dir)
 }
 
