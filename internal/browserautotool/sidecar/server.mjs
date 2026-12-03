@@ -1,15 +1,7 @@
 #!/usr/bin/env node
 /**
  * runcode Playwright sidecar — JSONL over stdin/stdout.
- *
- * Path frozen at: internal/browserautotool/sidecar/
- * Protocol: docs/playwright/sidecar-协议.md (Desktop copy under playwright/)
- *
- * Env:
- *   RUNCODE_PW_USER_DATA   optional isolated profile dir
- *   RUNCODE_PW_HEADLESS    "1"/"true" = headless; default headed (0)
- *
- * Does NOT run `npx playwright install`. Missing browser → DEPENDENCY.
+ * Env: RUNCODE_PW_USER_DATA, RUNCODE_PW_HEADLESS (default headed).
  */
 
 import { createInterface } from "node:readline";
@@ -40,8 +32,7 @@ function log(...args) {
 }
 
 function reply(id, body) {
-  const line = JSON.stringify({ id, ...body });
-  process.stdout.write(line + "\n");
+  process.stdout.write(JSON.stringify({ id, ...body }) + "\n");
 }
 
 function fail(id, code, message) {
@@ -56,18 +47,10 @@ function assertURLAllowed(rawURL) {
     return { ok: false, code: "ORIGIN_DENIED", message: `无效 URL：${rawURL}` };
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") {
-    return {
-      ok: false,
-      code: "ORIGIN_DENIED",
-      message: `只允许 http/https，拒绝 ${u.protocol}`,
-    };
+    return { ok: false, code: "ORIGIN_DENIED", message: `只允许 http/https，拒绝 ${u.protocol}` };
   }
   if (u.username || u.password) {
-    return {
-      ok: false,
-      code: "ORIGIN_DENIED",
-      message: "URL 不得包含嵌入式凭据",
-    };
+    return { ok: false, code: "ORIGIN_DENIED", message: "URL 不得包含嵌入式凭据" };
   }
   return { ok: true, url: u };
 }
@@ -79,17 +62,19 @@ function headlessPreferred() {
 
 function userDataDir() {
   const fromEnv = (process.env.RUNCODE_PW_USER_DATA || "").trim();
-  if (fromEnv) return fromEnv;
-  return join(tmpdir(), `runcode-pw-${process.pid}`);
+  return fromEnv || join(tmpdir(), `runcode-pw-${process.pid}`);
+}
+
+function truncate(s, n) {
+  s = String(s ?? "");
+  return s.length <= n ? s : s.slice(0, n) + "…";
 }
 
 async function loadPlaywright() {
   try {
     return await import("playwright");
   } catch (err) {
-    const e = new Error(
-      `Playwright 模块不可用（请在 internal/browserautotool/sidecar 执行 npm ci，勿在会话内 npx install）：${err?.message || err}`,
-    );
+    const e = new Error(`Playwright 模块不可用（请 npm ci）：${err?.message || err}`);
     e.code = "DEPENDENCY";
     throw e;
   }
@@ -97,14 +82,7 @@ async function loadPlaywright() {
 
 async function launchIsolatedContext(pw, dir) {
   const headless = headlessPreferred();
-  const base = {
-    headless,
-    acceptDownloads: false,
-    viewport: { width: 1024, height: 768 },
-  };
-  // Prefer Playwright's Chromium build. If missing (CDN blocked / not installed),
-  // fall back to a system channel with the SAME isolated user-data dir — never the
-  // user's daily profile path. Accept scripts still do not auto-download browsers.
+  const base = { headless, acceptDownloads: false, viewport: { width: 1024, height: 768 } };
   const attempts = [
     { label: "chromium", opts: { ...base } },
     { label: "msedge", opts: { ...base, channel: "msedge" } },
@@ -120,9 +98,8 @@ async function launchIsolatedContext(pw, dir) {
       log("launch failed", a.label, err?.message || err);
     }
   }
-  const msg = String(lastErr?.message || lastErr);
   const e = new Error(
-    `无法启动隔离浏览器（已尝试 chromium/msedge/chrome）。请一次性执行 npx playwright install chromium，或安装 Edge/Chrome；验收脚本不会自动下载：${msg}`,
+    `无法启动隔离浏览器（chromium/msedge/chrome）。请 npx playwright install chromium 或安装 Edge/Chrome：${lastErr?.message || lastErr}`,
   );
   e.code = "DEPENDENCY";
   throw e;
@@ -137,7 +114,6 @@ async function ensureBrowser() {
   browser = context.browser();
   page = context.pages()[0] || (await context.newPage());
 
-  // Re-check every top-level/frame document navigation, including redirects.
   await page.route("**/*", async (route) => {
     const req = route.request();
     if (req.isNavigationRequest() || req.resourceType() === "document") {
@@ -155,10 +131,7 @@ async function ensureBrowser() {
   });
 
   context.on("page", (p) => {
-    // Extra windows are not part of the pilot contract — close them.
-    if (p !== page) {
-      p.close().catch(() => {});
-    }
+    if (p !== page) p.close().catch(() => {});
   });
 }
 
@@ -168,18 +141,10 @@ function invalidateSnapshot(reason) {
   if (reason) log("snapshot invalidated:", reason);
 }
 
-function truncate(s, n) {
-  s = String(s ?? "");
-  if (s.length <= n) return s;
-  return s.slice(0, n) + "…";
-}
-
 async function markAndCollect(maxNodes) {
   invalidateSnapshot("resnapshot");
   const collected = await page.evaluate((limit) => {
-    document.querySelectorAll("[data-runcode-ref]").forEach((el) => {
-      el.removeAttribute("data-runcode-ref");
-    });
+    document.querySelectorAll("[data-runcode-ref]").forEach((el) => el.removeAttribute("data-runcode-ref"));
     const sel =
       "input:not([type=hidden]), textarea, select, button, a[href], [role=button], [role=textbox], [role=searchbox], [role=link], [role=checkbox], [role=radio], [contenteditable=true]";
     const els = Array.from(document.querySelectorAll(sel));
@@ -208,8 +173,6 @@ async function markAndCollect(maxNodes) {
         else if (tag === "select") role = "combobox";
         else role = tag;
       }
-      // Prefer visible labels over technical name=/id= attributes so models see
-      // human-facing names (e.g. 「昵称」 not nickname).
       let name = el.getAttribute("aria-label") || "";
       if (!name && el.id) {
         try {
@@ -219,26 +182,23 @@ async function markAndCollect(maxNodes) {
           /* ignore */
         }
       }
-      if (!name && el.parentElement?.tagName === "LABEL") {
-        name = el.parentElement.textContent || "";
-      }
+      if (!name && el.parentElement?.tagName === "LABEL") name = el.parentElement.textContent || "";
       if (!name) name = el.getAttribute("placeholder") || "";
       if (!name) name = el.getAttribute("name") || "";
       if (!name) name = (el.textContent || "").trim();
       name = name.replace(/\s+/g, " ").trim();
       const enabled = !el.disabled && el.getAttribute("aria-disabled") !== "true";
       let value = "";
-      if ("value" in el && type !== "password" && type !== "file") {
-        value = String(el.value ?? "");
-      }
+      if ("value" in el && type !== "password" && type !== "file") value = String(el.value ?? "");
       const kind =
         type === "password" ? "password" : type === "file" ? "file" : role === "searchbox" ? "searchbox" : role;
       nodes.push({ ref, role, name, value, enabled, kind, type });
     }
-    const truncated = els.length > nodes.length;
-    // Visible body text snippets for observe (not full HTML).
-    const bodyText = (document.body?.innerText || "").replace(/\s+/g, " ").trim().slice(0, 500);
-    return { nodes, truncated, bodyText };
+    return {
+      nodes,
+      truncated: els.length > nodes.length,
+      bodyText: (document.body?.innerText || "").replace(/\s+/g, " ").trim().slice(0, 500),
+    };
   }, maxNodes);
 
   snapSeq += 1;
@@ -252,7 +212,11 @@ async function markAndCollect(maxNodes) {
 
 function requireFreshRef(id, snapshotIdArg, ref) {
   if (!snapshotId || snapshotIdArg !== snapshotId) {
-    fail(id, "STALE_REF", `引用只指向本实例当前快照；收到 snapshotId=${snapshotIdArg || "∅"}，当前=${snapshotId || "无"}。请先 browser_snapshot。`);
+    fail(
+      id,
+      "STALE_REF",
+      `引用只指向本实例当前快照；收到 snapshotId=${snapshotIdArg || "∅"}，当前=${snapshotId || "无"}。请先 browser_snapshot。`,
+    );
     return null;
   }
   if (!refMap.has(ref)) {
@@ -276,20 +240,28 @@ async function liveControlMeta(locator) {
         else if (type === "submit" || type === "button") role = "button";
         else if (type === "search") role = "searchbox";
         else role = "textbox";
-      } else if (tag === "textarea") {
-        role = "textbox";
-      } else if (tag === "button") {
-        role = "button";
-      } else if (tag === "a") {
-        role = "link";
-      } else if (tag === "select") {
-        role = "combobox";
-      } else {
-        role = tag;
-      }
+      } else if (tag === "textarea") role = "textbox";
+      else if (tag === "button") role = "button";
+      else if (tag === "a") role = "link";
+      else if (tag === "select") role = "combobox";
+      else role = tag;
     }
     return { tag, type, role };
   });
+}
+
+function refLocator(ref) {
+  return page.locator(`[data-runcode-ref="${ref.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"]`);
+}
+
+async function withBrowser(id, fn) {
+  try {
+    await ensureBrowser();
+  } catch (err) {
+    fail(id, err.code || "DEPENDENCY", err.message);
+    return false;
+  }
+  return true;
 }
 
 async function handleNavigate(id, args) {
@@ -298,18 +270,10 @@ async function handleNavigate(id, args) {
     fail(id, check.code, check.message);
     return;
   }
-  try {
-    await ensureBrowser();
-  } catch (err) {
-    fail(id, err.code || "DEPENDENCY", err.message);
-    return;
-  }
+  if (!(await withBrowser(id))) return;
   invalidateSnapshot("navigate");
   try {
-    const resp = await page.goto(check.url.href, {
-      waitUntil: "domcontentloaded",
-      timeout: 30_000,
-    });
+    const resp = await page.goto(check.url.href, { waitUntil: "domcontentloaded", timeout: 30_000 });
     const finalURL = page.url();
     const finalCheck = assertURLAllowed(finalURL);
     if (!finalCheck.ok) {
@@ -318,22 +282,12 @@ async function handleNavigate(id, args) {
     }
     reply(id, {
       ok: true,
-      result: {
-        url: finalURL,
-        title: await page.title(),
-        status: resp ? resp.status() : 0,
-      },
+      result: { url: finalURL, title: await page.title(), status: resp ? resp.status() : 0 },
     });
   } catch (err) {
     const msg = String(err?.message || err);
-    if (/Timeout/i.test(msg)) {
-      fail(id, "TIMEOUT", `导航超时：${msg}`);
-      return;
-    }
-    if (/net::ERR_ABORTED|blockedbyclient/i.test(msg)) {
-      fail(id, "ORIGIN_DENIED", `导航被来源限制中止：${msg}`);
-      return;
-    }
+    if (/Timeout/i.test(msg)) return fail(id, "TIMEOUT", `导航超时：${msg}`);
+    if (/net::ERR_ABORTED|blockedbyclient/i.test(msg)) return fail(id, "ORIGIN_DENIED", `导航被来源限制中止：${msg}`);
     fail(id, "INTERNAL", `导航失败：${msg}`);
   }
 }
@@ -342,25 +296,10 @@ async function handleSnapshot(id, args) {
   let maxNodes = Number(args?.maxNodes ?? 200);
   if (!Number.isFinite(maxNodes) || maxNodes < 1) maxNodes = 200;
   if (maxNodes > 400) maxNodes = 400;
-  try {
-    await ensureBrowser();
-  } catch (err) {
-    fail(id, err.code || "DEPENDENCY", err.message);
-    return;
-  }
-  if (!page) {
-    fail(id, "INTERNAL", "尚无页面；请先 navigate");
-    return;
-  }
+  if (!(await withBrowser(id))) return;
+  if (!page) return fail(id, "INTERNAL", "尚无页面；请先 navigate");
   try {
     const collected = await markAndCollect(maxNodes);
-    const nodes = collected.nodes.map((n) => ({
-      ref: n.ref,
-      role: n.role,
-      name: truncate(n.name, NAME_MAX),
-      value: n.kind === "password" || n.kind === "file" ? "" : truncate(n.value, VALUE_MAX),
-      enabled: n.enabled,
-    }));
     reply(id, {
       ok: true,
       result: {
@@ -369,7 +308,13 @@ async function handleSnapshot(id, args) {
         title: await page.title(),
         truncated: collected.truncated,
         bodyText: truncate(collected.bodyText, 500),
-        nodes,
+        nodes: collected.nodes.map((n) => ({
+          ref: n.ref,
+          role: n.role,
+          name: truncate(n.name, NAME_MAX),
+          value: n.kind === "password" || n.kind === "file" ? "" : truncate(n.value, VALUE_MAX),
+          enabled: n.enabled,
+        })),
       },
     });
   } catch (err) {
@@ -378,83 +323,57 @@ async function handleSnapshot(id, args) {
 }
 
 async function handleClick(id, args) {
-  const meta = requireFreshRef(id, args?.snapshotId, args?.ref);
-  if (!meta) return;
+  if (!requireFreshRef(id, args?.snapshotId, args?.ref)) return;
   const ref = String(args.ref);
   try {
-    const safe = page.locator(`[data-runcode-ref="${ref.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"]`);
+    const safe = refLocator(ref);
     const count = await safe.count();
-    if (count === 0) {
-      fail(id, "NOT_FOUND", `页面上找不到 ref=${ref}（可能 DOM 已变）`);
-      return;
-    }
-    if (count > 1) {
-      fail(id, "NOT_UNIQUE", `ref=${ref} 对应 ${count} 个节点，拒绝猜测`);
-      return;
-    }
+    if (count === 0) return fail(id, "NOT_FOUND", `页面上找不到 ref=${ref}（可能 DOM 已变）`);
+    if (count > 1) return fail(id, "NOT_UNIQUE", `ref=${ref} 对应 ${count} 个节点，拒绝猜测`);
     const live = await liveControlMeta(safe);
     if (live.type === "file") {
-      fail(id, "UNSUPPORTED_CONTROL", "拒绝操作文件选择控件；请用户手动处理，本轮停止自动操作");
-      return;
+      return fail(id, "UNSUPPORTED_CONTROL", "拒绝操作文件选择控件；请用户手动处理，本轮停止自动操作");
     }
     await safe.click({ timeout: 15_000 });
     invalidateSnapshot("click");
     reply(id, { ok: true, result: { clicked: ref } });
   } catch (err) {
     const msg = String(err?.message || err);
-    if (/Timeout/i.test(msg)) {
-      fail(id, "TIMEOUT", `点击超时：${msg}`);
-      return;
-    }
+    if (/Timeout/i.test(msg)) return fail(id, "TIMEOUT", `点击超时：${msg}`);
     fail(id, "INTERNAL", `点击失败：${msg}`);
   }
 }
 
 async function handleType(id, args) {
-  const meta = requireFreshRef(id, args?.snapshotId, args?.ref);
-  if (!meta) return;
+  if (!requireFreshRef(id, args?.snapshotId, args?.ref)) return;
   const ref = String(args.ref);
   const text = args?.text == null ? "" : String(args.text);
   const clear = args?.clear !== false;
   try {
-    const safe = page.locator(`[data-runcode-ref="${ref.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"]`);
+    const safe = refLocator(ref);
     const count = await safe.count();
-    if (count === 0) {
-      fail(id, "NOT_FOUND", `页面上找不到 ref=${ref}`);
-      return;
-    }
-    if (count > 1) {
-      fail(id, "NOT_UNIQUE", `ref=${ref} 对应 ${count} 个节点`);
-      return;
-    }
+    if (count === 0) return fail(id, "NOT_FOUND", `页面上找不到 ref=${ref}`);
+    if (count > 1) return fail(id, "NOT_UNIQUE", `ref=${ref} 对应 ${count} 个节点`);
     const live = await liveControlMeta(safe);
     if (live.type === "password") {
-      fail(id, "UNSUPPORTED_CONTROL", "拒绝填写密码框；请用户手动处理，本轮停止自动操作");
-      return;
+      return fail(id, "UNSUPPORTED_CONTROL", "拒绝填写密码框；请用户手动处理，本轮停止自动操作");
     }
     if (live.type === "file") {
-      fail(id, "UNSUPPORTED_CONTROL", "拒绝操作文件选择控件；请用户手动处理，本轮停止自动操作");
-      return;
+      return fail(id, "UNSUPPORTED_CONTROL", "拒绝操作文件选择控件；请用户手动处理，本轮停止自动操作");
     }
     if (live.role !== "textbox" && live.role !== "searchbox") {
-      fail(id, "UNSUPPORTED_CONTROL", `type 仅支持普通文本框，当前 role=${live.role}`);
-      return;
+      return fail(id, "UNSUPPORTED_CONTROL", `type 仅支持普通文本框，当前 role=${live.role}`);
     }
-    if (clear) {
-      await safe.fill(text, { timeout: 15_000 });
-    } else {
+    if (clear) await safe.fill(text, { timeout: 15_000 });
+    else {
       await safe.click({ timeout: 15_000 });
       await safe.type(text, { timeout: 15_000 });
     }
     invalidateSnapshot("type");
-    // Never echo the typed text back.
     reply(id, { ok: true, result: { typedChars: [...text].length } });
   } catch (err) {
     const msg = String(err?.message || err);
-    if (/Timeout/i.test(msg)) {
-      fail(id, "TIMEOUT", `输入超时：${msg}`);
-      return;
-    }
+    if (/Timeout/i.test(msg)) return fail(id, "TIMEOUT", `输入超时：${msg}`);
     fail(id, "INTERNAL", `输入失败：${msg}`);
   }
 }
@@ -471,7 +390,6 @@ async function handleShutdown(id) {
   context = null;
   page = null;
   reply(id, { ok: true, result: { closed: true } });
-  // Allow the write to flush, then exit.
   setTimeout(() => process.exit(0), 10);
 }
 
@@ -481,34 +399,25 @@ async function dispatch(msg) {
     log("drop message without id");
     return;
   }
-  const op = msg?.op;
   const args = msg?.args || {};
-  switch (op) {
+  switch (msg?.op) {
     case "navigate":
-      await handleNavigate(id, args);
-      break;
+      return handleNavigate(id, args);
     case "snapshot":
-      await handleSnapshot(id, args);
-      break;
+      return handleSnapshot(id, args);
     case "click":
-      await handleClick(id, args);
-      break;
+      return handleClick(id, args);
     case "type":
-      await handleType(id, args);
-      break;
+      return handleType(id, args);
     case "shutdown":
-      await handleShutdown(id);
-      break;
+      return handleShutdown(id);
     default:
-      fail(id, "INTERNAL", `未知 op：${op}`);
+      fail(id, "INTERNAL", `未知 op：${msg?.op}`);
   }
 }
 
 function main() {
-  process.stdout.write(
-    JSON.stringify({ type: "ready", protocolVersion: PROTOCOL_VERSION }) + "\n",
-  );
-
+  process.stdout.write(JSON.stringify({ type: "ready", protocolVersion: PROTOCOL_VERSION }) + "\n");
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
   rl.on("line", (line) => {
     if (shuttingDown) return;
@@ -525,20 +434,14 @@ function main() {
       .then(() => dispatch(msg))
       .catch((err) => {
         log("dispatch:", err);
-        if (msg?.id != null) {
-          fail(msg.id, "INTERNAL", String(err?.message || err));
-        }
+        if (msg?.id != null) fail(msg.id, "INTERNAL", String(err?.message || err));
       });
   });
-
   rl.on("close", () => {
-    if (!shuttingDown) {
-      handleShutdown("stdin_closed").catch(() => process.exit(0));
-    }
+    if (!shuttingDown) handleShutdown("stdin_closed").catch(() => process.exit(0));
   });
 }
 
-// Avoid treating this file as a module side-effect when imported in tests later.
 if (import.meta.url === pathToFileURL(process.argv[1]).href || process.argv[1]?.endsWith("server.mjs")) {
   main();
 }

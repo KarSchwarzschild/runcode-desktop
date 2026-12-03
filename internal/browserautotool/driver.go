@@ -4,13 +4,11 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,7 +17,7 @@ import (
 	"gitlab.ouc-online.com.cn/aibase/agentloop/executil"
 )
 
-// SidecarDirEnv overrides where server.mjs lives (frozen default: internal/browserautotool/sidecar).
+// SidecarDirEnv overrides where server.mjs lives.
 const SidecarDirEnv = "RUNCODE_PW_SIDECAR_DIR"
 
 var sidecarReadyTimeout = 30 * time.Second
@@ -358,8 +356,7 @@ func envOrHeadless() string {
 	if v := os.Getenv("RUNCODE_PW_HEADLESS"); v != "" {
 		return v
 	}
-	// Desktop interactive default: headed (0). Tests can set 1.
-	return "0"
+	return "0" // headed by default
 }
 
 func (d *Driver) readLoop(readyCh chan<- error, done chan<- struct{}, runID uint64, cmd *exec.Cmd, scanner *bufio.Scanner) {
@@ -423,62 +420,4 @@ func (d *Driver) readLoop(readyCh chan<- error, done chan<- struct{}, runID uint
 		}
 	}
 	d.mu.Unlock()
-}
-
-// ResolveSidecarDir finds an already-present sidecar directory (no network).
-// Packaged builds prefer <exeDir>/sidecar; also checks the auto-install dir and
-// source-tree paths. Env RUNCODE_PW_SIDECAR_DIR still overrides.
-func ResolveSidecarDir() (string, error) {
-	if v := os.Getenv(SidecarDirEnv); v != "" {
-		return filepath.Clean(v), nil
-	}
-	var candidates []string
-	// Packaged EXE/app: sidecar is bundled next to the binary (Windows/Linux bin/,
-	// macOS Contents/MacOS/). Check these before cwd walks so artifact launches work.
-	if exe, err := os.Executable(); err == nil {
-		dir := filepath.Dir(exe)
-		candidates = append(candidates,
-			filepath.Join(dir, "sidecar"),
-			filepath.Join(dir, "browserautotool", "sidecar"),
-		)
-	}
-	if install, err := DefaultSidecarInstallDir(); err == nil {
-		candidates = append(candidates, install)
-	}
-	candidates = append(candidates, filepath.Join("internal", "browserautotool", "sidecar"))
-	if wd, err := os.Getwd(); err == nil {
-		dir := wd
-		for i := 0; i < 8; i++ {
-			candidates = append(candidates, filepath.Join(dir, "internal", "browserautotool", "sidecar"))
-			parent := filepath.Dir(dir)
-			if parent == dir {
-				break
-			}
-			dir = parent
-		}
-	}
-	_, thisFile, _, _ := runtime.Caller(0)
-	if thisFile != "" {
-		candidates = append(candidates, filepath.Join(filepath.Dir(thisFile), "sidecar"))
-	}
-	var tried []string
-	for _, c := range candidates {
-		script := filepath.Join(c, "server.mjs")
-		tried = append(tried, script)
-		if st, err := os.Stat(script); err == nil && !st.IsDir() {
-			return c, nil
-		}
-	}
-	return "", errors.New("无法定位 sidecar（将尝试自动配置）。已尝试：" + stringsJoin(tried, "; "))
-}
-
-func stringsJoin(a []string, sep string) string {
-	if len(a) == 0 {
-		return ""
-	}
-	out := a[0]
-	for i := 1; i < len(a); i++ {
-		out += sep + a[i]
-	}
-	return out
 }

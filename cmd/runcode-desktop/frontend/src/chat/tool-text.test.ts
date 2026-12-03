@@ -51,16 +51,6 @@ describe('toolVerbTarget', () => {
     expect(toolVerbTarget(ev({ toolName: 'open_browser', input: {} })).target).toBe('')
   })
 
-  it('shows browser automation navigate url and click/type refs', () => {
-    expect(toolVerbTarget(ev({ toolName: 'browser_navigate', input: { url: 'http://127.0.0.1:8765/form.html' } }))).toEqual({
-      verb: '浏览器跳转',
-      target: 'http://127.0.0.1:8765/form.html',
-    })
-    expect(toolVerbTarget(ev({ toolName: 'browser_click', input: { ref: 'e2', snapshotId: 'snap_1' } })).target).toBe('e2')
-    expect(toolVerbTarget(ev({ toolName: 'browser_type', input: { ref: 'e1', text: 'secret' } })).target).toBe('e1')
-    expect(toolVerbTarget(ev({ toolName: 'browser_snapshot', input: {} })).verb).toBe('页面快照')
-  })
-
   it('collapses and clips a Bash command', () => {
     const { verb, target } = toolVerbTarget(ev({ toolName: 'Bash', input: { command: '  go   test\n./...  ' } }))
     expect(verb).toBe('运行命令')

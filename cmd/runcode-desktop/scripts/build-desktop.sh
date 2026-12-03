@@ -58,13 +58,8 @@
 # 的 InstallDir)。加 --install-scope user 改成装进用户目录、免 UAC。
 #
 # --test 注入 internal/desktop.testBuild 标记(见 internal/desktop/testbuild.go):
-# 设置页出现"上下文审核"开关,可落盘并查看每次发给模型的完整上下文;浏览器自动化
-# 默认开启(任意合法 HTTP(S),可用 RUNCODE_BROWSER_AUTO=0 关掉)。正式分发包
-# 一律不带 --test。
-#
-# 构建结束会把 internal/browserautotool/sidecar(含 node_modules)拷到 bin/sidecar
-# (macOS 再拷一份进 .app/Contents/MacOS/sidecar),打包 EXE 旁即可解析,无需
-# RUNCODE_PW_SIDECAR_DIR。源目录缺 playwright 依赖时脚本会先 npm ci。
+# 设置页出现"上下文审核"开关;浏览器自动化默认开启(可用 RUNCODE_BROWSER_AUTO=0 关掉)。
+# 正式分发包一律不带 --test。构建结束捆绑 browser sidecar 到 bin/sidecar。
 #
 # 环境变量(可选,仅 macOS 分发需要):
 #   APPLE_SIGN_ID           代码签名身份,如 "Developer ID Application: Foo (TEAMID)";设了才签名
@@ -104,9 +99,7 @@ DEVTOOLS=0
 # 空 = 走 Bridge 的 /api/app/runtimes;给一个带 {platform} 的地址 = 走对象存储上的静态清单。
 RUNTIME_MANIFEST=""
 
-# Copy Playwright sidecar next to the built binary so ResolveSidecarDir finds it
-# without RUNCODE_PW_SIDECAR_DIR. Safe to call on every brand/platform; no-ops if
-# the source tree is missing.
+# Bundle Playwright sidecar next to the binary (no-op if source missing).
 bundle_browser_sidecar() {
   local src dest
   if ! src="$(cd ../../internal/browserautotool/sidecar && pwd)"; then
