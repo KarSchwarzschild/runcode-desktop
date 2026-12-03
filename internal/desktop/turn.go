@@ -42,18 +42,18 @@ func (a *App) injectOrSend(sessionID, text string, images []llm.ImageSource, wit
 	}
 	rawText := text
 	text = a.redactVaultSecretsInText(text)
-	if e, eerr := a.entryOf(sessionID); eerr == nil {
-		a.mu.Lock()
-		e.lastUserTextRaw = rawText
-		a.mu.Unlock()
-	}
 	err = a.mgr.Inject(id, text, images)
 	if err == nil {
+		if e, eerr := a.entryOf(sessionID); eerr == nil {
+			a.mu.Lock()
+			e.lastUserTextRaw = rawText
+			a.mu.Unlock()
+		}
 		return false, nil // spliced into the running turn
 	}
 	if errors.Is(err, host.ErrNoActiveTurn) {
 		// The turn ended before the injection landed; send it as a new turn.
-		if serr := a.sendUserTurn(sessionID, text, images, withImages); serr != nil {
+		if serr := a.sendUserTurn(sessionID, rawText, images, withImages); serr != nil {
 			return false, wireError(serr)
 		}
 		return true, nil

@@ -192,6 +192,7 @@ func (a *App) grantVaultEnv(sessionID, name string) error {
 	}
 	e.toolEnvLive[envKey] = plain
 	e.vaultEnvKeys[envKey] = struct{}{}
+	e.vaultEnvRevoke = false
 	return nil
 }
 
@@ -199,7 +200,17 @@ func (a *App) clearAllVaultInjects() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, e := range a.sessions {
+		if e == nil {
+			continue
+		}
+		if e.turnActive && !e.closed {
+			if len(e.vaultEnvKeys) > 0 {
+				e.vaultEnvRevoke = true
+			}
+			continue
+		}
 		a.clearVaultInjectLocked(e)
+		e.vaultEnvRevoke = false
 	}
 }
 
@@ -211,4 +222,5 @@ func (a *App) clearVaultInjectLocked(e *sessionEntry) {
 		delete(e.toolEnvLive, k)
 	}
 	e.vaultEnvKeys = nil
+	e.vaultEnvRevoke = false
 }

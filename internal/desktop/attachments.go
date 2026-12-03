@@ -278,7 +278,26 @@ func safeAttachmentName(name string) string {
 	if cleaned == "" {
 		return "attachment"
 	}
+	if isWindowsDeviceName(cleaned) {
+		cleaned = "attachment_" + cleaned
+	}
 	return truncateName(cleaned, 80)
+}
+
+func isWindowsDeviceName(name string) bool {
+	stem := name
+	if i := strings.IndexByte(stem, '.'); i >= 0 {
+		stem = stem[:i]
+	}
+	stem = strings.ToUpper(strings.TrimRight(stem, " "))
+	switch stem {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "CLOCK$":
+		return true
+	}
+	if len(stem) == 4 && (strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT")) {
+		return stem[3] >= '1' && stem[3] <= '9'
+	}
+	return false
 }
 
 // truncateName 把文件名截短到 maxBytes 以内,保留扩展名。

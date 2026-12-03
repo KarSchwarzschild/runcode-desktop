@@ -105,6 +105,9 @@ type sessionEntry struct {
 	toolEnvLive map[string]string
 	// vaultEnvKeys tracks keys this session injected so close can clear them.
 	vaultEnvKeys map[string]struct{}
+	// vaultEnvRevoke defers removing those keys until an in-flight turn stops
+	// reading the shared ToolEnv map.
+	vaultEnvRevoke bool
 	// closed 记录引擎侧会话已经关闭。条目本身要留在表里——关闭后「已编辑」卡片
 	// 仍然可复审,直到下一个会话开出来把它替换掉。
 	closed bool
@@ -429,6 +432,9 @@ func (a *App) noteTurnDone(sessionID string) {
 	a.mu.Lock()
 	if e := a.entryLocked(sessionID); e != nil {
 		e.turnActive = false
+		if e.vaultEnvRevoke {
+			a.clearVaultInjectLocked(e)
+		}
 	}
 	a.mu.Unlock()
 }
@@ -672,14 +678,14 @@ func (a *App) SetQuitter(q Quitter) { a.quit = q }
 // 让"某些会话里 OA 工具一调就被拒"这种问题多一个可能来源。
 var hostToolClasses = func() map[string]permissions.ToolClass {
 	m := map[string]permissions.ToolClass{
-		plantool.Name:          permissions.ClassReadOnly,
-		previewtool.Name:       permissions.ClassReadOnly,
-		officetool.Name:        permissions.ClassReadOnly,
-		runtimetool.Name:       permissions.ClassMutating,
-		vaulttool.Name:   permissions.ClassMutating,
-		vaulttool.UseEnv: permissions.ClassMutating,
-		browsertool.Name:       permissions.ClassMutating,
-		imageinput.ToolName:    permissions.ClassReadOnly,
+		plantool.Name:       permissions.ClassReadOnly,
+		previewtool.Name:    permissions.ClassReadOnly,
+		officetool.Name:     permissions.ClassReadOnly,
+		runtimetool.Name:    permissions.ClassMutating,
+		vaulttool.Name:      permissions.ClassMutating,
+		vaulttool.UseEnv:    permissions.ClassMutating,
+		browsertool.Name:    permissions.ClassMutating,
+		imageinput.ToolName: permissions.ClassReadOnly,
 	}
 	for name, class := range oaToolClasses {
 		m[name] = class
@@ -1177,6 +1183,7 @@ func (a *App) closeEntryHeld(ctx context.Context, e *sessionEntry, drop bool) er
 	e.closed = true
 	e.turnActive = false
 	e.lastUserText = ""
+	e.lastUserTextRaw = ""
 	e.emit = nil
 	if drop {
 		delete(a.sessions, e.id)
