@@ -84,7 +84,11 @@ func (a *App) GetPersonalizationSettings() PersonalizationSettings {
 	if stored == nil {
 		return defaultPersonalizationSettings()
 	}
-	return *stored
+	settings, err := normalizePersonalizationSettings(*stored)
+	if err != nil {
+		return defaultPersonalizationSettings()
+	}
+	return settings
 }
 
 // SavePersonalizationSettings validates and persists reply preferences.

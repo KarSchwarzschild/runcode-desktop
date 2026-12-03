@@ -1,9 +1,51 @@
 package desktop
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
 
 func TestPersonalizationDefaultsWhenMissing(t *testing.T) {
 	isolateConfigDir(t)
+	app := &App{}
+
+	got := app.GetPersonalizationSettings()
+	want := PersonalizationSettings{
+		Style:         PersonalizationStyleDefault,
+		Friendliness:  PersonalizationLevelDefault,
+		Enthusiasm:    PersonalizationLevelDefault,
+		Emoji:         PersonalizationLevelDefault,
+		Visualization: PersonalizationLevelDefault,
+		HeadingsLists: PersonalizationLevelDefault,
+	}
+	if got != want {
+		t.Fatalf("GetPersonalizationSettings() = %#v, want %#v", got, want)
+	}
+}
+
+func TestPersonalizationDefaultsWhenStoredPartial(t *testing.T) {
+	isolateConfigDir(t)
+	writePersonalizationConfig(t, `{"personalization":{}}`)
+	app := &App{}
+
+	got := app.GetPersonalizationSettings()
+	want := PersonalizationSettings{
+		Style:         PersonalizationStyleDefault,
+		Friendliness:  PersonalizationLevelDefault,
+		Enthusiasm:    PersonalizationLevelDefault,
+		Emoji:         PersonalizationLevelDefault,
+		Visualization: PersonalizationLevelDefault,
+		HeadingsLists: PersonalizationLevelDefault,
+	}
+	if got != want {
+		t.Fatalf("GetPersonalizationSettings() = %#v, want %#v", got, want)
+	}
+}
+
+func TestPersonalizationDefaultsWhenStoredInvalid(t *testing.T) {
+	isolateConfigDir(t)
+	writePersonalizationConfig(t, `{"personalization":{"style":"unknown","friendliness":"enhanced","enthusiasm":"reduced","emoji":"enhanced","visualization":"reduced","headingsLists":"enhanced"}}`)
 	app := &App{}
 
 	got := app.GetPersonalizationSettings()
@@ -41,6 +83,20 @@ func TestPersonalizationSaveRoundTrip(t *testing.T) {
 	}
 	if got = app.GetPersonalizationSettings(); got != want {
 		t.Fatalf("GetPersonalizationSettings() = %#v, want %#v", got, want)
+	}
+}
+
+func writePersonalizationConfig(t *testing.T, raw string) {
+	t.Helper()
+	path, err := desktopConfigPath()
+	if err != nil {
+		t.Fatalf("desktopConfigPath() error = %v", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("MkdirAll(%q) error = %v", filepath.Dir(path), err)
+	}
+	if err := os.WriteFile(path, []byte(raw), 0o600); err != nil {
+		t.Fatalf("WriteFile(%q) error = %v", path, err)
 	}
 }
 
