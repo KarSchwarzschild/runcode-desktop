@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,25 +17,18 @@ import (
 
 var ensureMu sync.Mutex
 
-// EnsureSidecar returns a directory that contains server.mjs and
-// node_modules/playwright, provisioning under the user config tree when the
-// packaged EXE-adjacent sidecar is absent or incomplete.
+// EnsureSidecar returns a directory with server.mjs + playwright installed.
+// Prefer an already-ready tree (EXE-adjacent / env / install dir / source);
+// otherwise materialize embedded scripts under UserConfigDir and run npm ci.
 func EnsureSidecar(ctx context.Context) (string, error) {
 	ensureMu.Lock()
 	defer ensureMu.Unlock()
 
-	if dir, err := resolveExisting(); err == nil && sidecarReady(dir) {
+	if dir, err := ResolveSidecarDir(); err == nil && sidecarReady(dir) {
 		return dir, nil
-	} else if err == nil && dir != "" {
-		// Scripts present but deps missing — try in-place npm when writable.
-		if dirWritable(dir) {
-			if err := runNPMInstall(ctx, dir); err == nil && sidecarReady(dir) {
-				return dir, nil
-			}
-		}
 	}
 
-	installDir, err := sidecarInstallDir()
+	installDir, err := DefaultSidecarInstallDir()
 	if err != nil {
 		return "", coded(CodeDependency, "无法确定 sidecar 安装目录："+err.Error())
 	}
@@ -44,10 +38,11 @@ func EnsureSidecar(ctx context.Context) (string, error) {
 	if err := materializeSidecar(installDir); err != nil {
 		return "", coded(CodeDependency, "写出 sidecar 脚本失败："+err.Error())
 	}
-	if !sidecarReady(installDir) {
-		if err := runNPMInstall(ctx, installDir); err != nil {
-			return "", err
-		}
+	if sidecarReady(installDir) {
+		return installDir, nil
+	}
+	if err := npmCI(ctx, installDir); err != nil {
+		return "", err
 	}
 	if !sidecarReady(installDir) {
 		return "", coded(CodeDependency, "sidecar 自动配置后仍缺少 playwright 模块："+installDir)
@@ -55,16 +50,7 @@ func EnsureSidecar(ctx context.Context) (string, error) {
 	return installDir, nil
 }
 
-func resolveExisting() (string, error) {
-	return ResolveSidecarDir()
-}
-
-func sidecarInstallDir() (string, error) {
-	return DefaultSidecarInstallDir()
-}
-
 // DefaultSidecarInstallDir is <UserConfigDir>/runcode/browser-sidecar.
-// Writable for any user; survives moving/copying only the EXE.
 func DefaultSidecarInstallDir() (string, error) {
 	base, err := os.UserConfigDir()
 	if err != nil || base == "" {
@@ -84,26 +70,18 @@ func sidecarReady(dir string) bool {
 	if st, err := os.Stat(filepath.Join(module, "package.json")); err != nil || st.IsDir() {
 		return false
 	}
-	entry := filepath.Join(module, "index.mjs")
-	if st, err := os.Stat(entry); err != nil || st.IsDir() {
-		entry = filepath.Join(module, "index.js")
-		if st, err := os.Stat(entry); err != nil || st.IsDir() {
+	for _, entry := range []string{
+		filepath.Join(module, "index.mjs"),
+		filepath.Join(module, "index.js"),
+	} {
+		if st, err := os.Stat(entry); err == nil && !st.IsDir() {
+			if st, err := os.Stat(filepath.Join(dir, "node_modules", "playwright-core", "package.json")); err == nil && !st.IsDir() {
+				return true
+			}
 			return false
 		}
 	}
-	if st, err := os.Stat(filepath.Join(dir, "node_modules", "playwright-core", "package.json")); err != nil || st.IsDir() {
-		return false
-	}
-	return true
-}
-
-func dirWritable(dir string) bool {
-	probe := filepath.Join(dir, ".runcode-write-probe")
-	if err := os.WriteFile(probe, []byte("1"), 0o600); err != nil {
-		return false
-	}
-	_ = os.Remove(probe)
-	return true
+	return false
 }
 
 func materializeSidecar(dir string) error {
@@ -112,16 +90,11 @@ func materializeSidecar(dir string) error {
 		if err != nil {
 			return err
 		}
-		dst := filepath.Join(dir, name)
-		if err := os.WriteFile(dst, data, 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o644); err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func runNPMInstall(ctx context.Context, dir string) error {
-	return npmCI(ctx, dir)
 }
 
 func npmCI(ctx context.Context, dir string) error {
@@ -141,7 +114,6 @@ func npmCI(ctx context.Context, dir string) error {
 	cmd := exec.CommandContext(ctx, npm, "ci", "--omit=dev")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(),
-		// Prefer the same mirror already baked into package-lock.json when possible.
 		"NPM_CONFIG_FETCH_TIMEOUT=120000",
 		"NPM_CONFIG_FETCH_RETRIES=3",
 	)
@@ -157,7 +129,7 @@ func npmCI(ctx context.Context, dir string) error {
 	return nil
 }
 
-// ResolveNodeBin finds a node executable for the sidecar process.
+// ResolveNodeBin finds node for the sidecar (PATH, then app runtime packs).
 func ResolveNodeBin(explicit string) (string, error) {
 	if explicit != "" {
 		if st, err := os.Stat(explicit); err == nil && !st.IsDir() {
@@ -167,21 +139,21 @@ func ResolveNodeBin(explicit string) (string, error) {
 			return p, nil
 		}
 	}
-	candidates := []string{"node"}
+	names := []string{"node"}
 	if runtime.GOOS == "windows" {
-		candidates = []string{"node.exe", "node"}
+		names = []string{"node.exe", "node"}
 	}
-	for _, name := range candidates {
+	for _, name := range names {
 		if p, err := exec.LookPath(name); err == nil {
 			return p, nil
 		}
 	}
-	for _, p := range extraNodeCandidates() {
+	for _, p := range runtimeNodeBins() {
 		if st, err := os.Stat(p); err == nil && !st.IsDir() {
 			return p, nil
 		}
 	}
-	return "", fmt.Errorf("PATH 与常见安装位置均未找到 node；请安装 Node.js ≥20，或在设置页安装 Node 运行时")
+	return "", fmt.Errorf("未找到 node；请安装 Node.js ≥20，或在设置页安装 Node 运行时")
 }
 
 func resolveNPM(nodeBin string) (string, error) {
@@ -203,16 +175,8 @@ func resolveNPM(nodeBin string) (string, error) {
 	return "", fmt.Errorf("与 node 同目录或 PATH 中无 npm")
 }
 
-func extraNodeCandidates() []string {
+func runtimeNodeBins() []string {
 	var out []string
-	if runtime.GOOS == "windows" {
-		out = append(out,
-			filepath.Join(os.Getenv("ProgramFiles"), "nodejs", "node.exe"),
-			filepath.Join(os.Getenv("ProgramFiles(x86)"), "nodejs", "node.exe"),
-			filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "nodejs", "node.exe"),
-		)
-	}
-	// Managed runtime packs from the desktop installer.
 	for _, baseFn := range []func() (string, error){os.UserCacheDir, os.UserConfigDir} {
 		base, err := baseFn()
 		if err != nil || base == "" {
@@ -223,13 +187,11 @@ func extraNodeCandidates() []string {
 			if err != nil || d == nil {
 				return nil
 			}
-			name := d.Name()
+			want := "node"
 			if runtime.GOOS == "windows" {
-				if name == "node.exe" {
-					out = append(out, path)
-					return fs.SkipDir
-				}
-			} else if name == "node" && !d.IsDir() {
+				want = "node.exe"
+			}
+			if d.Name() == want && !d.IsDir() {
 				out = append(out, path)
 				return fs.SkipDir
 			}
@@ -237,4 +199,31 @@ func extraNodeCandidates() []string {
 		})
 	}
 	return out
+}
+
+// ResolveSidecarDir finds an existing sidecar tree (no network).
+// Order: RUNCODE_PW_SIDECAR_DIR → <exe>/sidecar → install dir → source next to this package.
+func ResolveSidecarDir() (string, error) {
+	if v := os.Getenv(SidecarDirEnv); v != "" {
+		return filepath.Clean(v), nil
+	}
+	var candidates []string
+	if exe, err := os.Executable(); err == nil {
+		candidates = append(candidates, filepath.Join(filepath.Dir(exe), "sidecar"))
+	}
+	if install, err := DefaultSidecarInstallDir(); err == nil {
+		candidates = append(candidates, install)
+	}
+	if _, thisFile, _, ok := runtime.Caller(0); ok && thisFile != "" {
+		candidates = append(candidates, filepath.Join(filepath.Dir(thisFile), "sidecar"))
+	}
+	tried := make([]string, 0, len(candidates))
+	for _, c := range candidates {
+		script := filepath.Join(c, "server.mjs")
+		tried = append(tried, script)
+		if st, err := os.Stat(script); err == nil && !st.IsDir() {
+			return c, nil
+		}
+	}
+	return "", fmt.Errorf("无法定位 sidecar（将尝试自动配置）。已尝试：%s", strings.Join(tried, "; "))
 }

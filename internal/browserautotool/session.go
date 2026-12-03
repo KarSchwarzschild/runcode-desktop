@@ -8,8 +8,6 @@ import (
 )
 
 // Session is one isolated browser automation instance (one sidecar process).
-// Implementations must be safe for serial use from a single turn; IsConcurrencySafe
-// on the tools is false, so the engine will not parallelize them.
 type Session interface {
 	Navigate(ctx context.Context, rawURL string) (NavigateResult, error)
 	Snapshot(ctx context.Context, maxNodes int) (SnapshotResult, error)
@@ -18,23 +16,20 @@ type Session interface {
 	Close(ctx context.Context) error
 }
 
-// NavigateResult is returned after a successful navigation.
 type NavigateResult struct {
 	URL   string
 	Title string
 }
 
-// SnapshotNode is one interactive element in a snapshot.
 type SnapshotNode struct {
 	Ref     string
 	Role    string
 	Name    string
 	Value   string
 	Enabled bool
-	Kind    string // password | file | textbox | …
+	Kind    string
 }
 
-// SnapshotResult is a ref-bearing page observation.
 type SnapshotResult struct {
 	SnapshotID string
 	URL        string
@@ -44,12 +39,11 @@ type SnapshotResult struct {
 	Nodes      []SnapshotNode
 }
 
-// TypeResult must never carry the typed plaintext back to the model.
+// TypeResult never carries typed plaintext back to the model.
 type TypeResult struct {
 	TypedChars int
 }
 
-// Error codes stable for mapping (match sidecar-协议.md).
 const (
 	CodeOriginDenied       = "ORIGIN_DENIED"
 	CodeStaleRef           = "STALE_REF"
@@ -62,7 +56,6 @@ const (
 	CodeInternal           = "INTERNAL"
 )
 
-// Error is a coded automation failure.
 type Error struct {
 	Code    string
 	Message string
@@ -82,7 +75,7 @@ func coded(code, msg string) error {
 	return &Error{Code: code, Message: msg}
 }
 
-// AllowURL reports whether rawURL is a navigable HTTP(S) URL without embedded credentials.
+// AllowURL accepts navigable http(s) URLs without embedded credentials.
 func AllowURL(rawURL string) error {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
