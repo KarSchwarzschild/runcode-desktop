@@ -183,9 +183,16 @@ func (a *App) ReloadMCPServers() (bool, error) {
 	a.mu.Lock()
 	entry := a.entryLocked(id)
 	a.mu.Unlock()
-	a.emitPreviewLifecycle(entry, "invalidating", "")
+	// 关闭成功时 closeEntryHeld 自己发 invalidating/closed；重建成功时
+	// openSessionHeld 再发 ready。关闭失败则旧会话仍在，不能补一条 closed
+	// ——那会把预览永久标成 blocked。
 	if _, err := a.openSessionHeld(cfg); err != nil {
-		a.emitPreviewLifecycle(entry, "closed", "")
+		a.mu.Lock()
+		stillOpen := entry != nil && !entry.closed
+		a.mu.Unlock()
+		if !stillOpen {
+			a.emitPreviewLifecycle(entry, "closed", "")
+		}
 		return false, wireError(err)
 	}
 	return true, nil

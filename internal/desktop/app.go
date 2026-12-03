@@ -1125,8 +1125,6 @@ func (a *App) closeEntryHeld(ctx context.Context, e *sessionEntry, drop bool) er
 	if e == nil {
 		return nil
 	}
-	// 关闭前先发 invalidating，让前端丢掉该会话的内联文件缓存与在途读取。
-	a.emitPreviewLifecycle(e, "invalidating", "")
 	a.mu.Lock()
 	id := ""
 	if !e.closed {
@@ -1136,9 +1134,13 @@ func (a *App) closeEntryHeld(ctx context.Context, e *sessionEntry, drop bool) er
 	a.mu.Unlock()
 	if id != "" {
 		if err := a.mgr.Close(ctx, id); err != nil {
+			// 会话还开着。invalidating/closed 会把预览标成 blocked，而只有 ready
+			// 能解开；关闭失败不能发这两条，否则这条仍在用的会话无法再预览。
 			return fmt.Errorf("关闭会话失败，可重试: %w", err)
 		}
 	}
+	// 引擎已关掉之后才通知前端丢掉过期的文件预览句柄。内联 HTML 缓存不在这条生命周期上。
+	emitPreviewLifecycleTo(emit, e.id, "invalidating", "")
 	a.mu.Lock()
 	e.closed = true
 	e.turnActive = false
