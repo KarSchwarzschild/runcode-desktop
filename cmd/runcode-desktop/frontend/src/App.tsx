@@ -343,6 +343,8 @@ export default function App() {
                 onScroll={conversation.onChatScroll}
                 onAnswer={(text) => void conversation.send(text)}
                 onOpenFile={preview.openFile}
+                onOpenCodePreview={preview.openCodePreview}
+                sessionId={session.info?.sessionId}
                 onReviewEdit={preview.openDiff}
                 onUndoEdit={(id) => void conversation.undo(id)}
                 resolveFile={workspace.resolve}

@@ -1090,6 +1090,7 @@ func (a *App) buildSessionResolvedHeld(ctx context.Context, cfg engine.Config, p
 
 	// Restart the workspace preview server for this session (non-fatal on error).
 	a.startPreview(cfg.CWD)
+	a.emitPreviewLifecycle(entry, "ready", a.previewGenerationOf(id))
 	return a.sessionInfo(st), nil
 }
 
@@ -1124,11 +1125,14 @@ func (a *App) closeEntryHeld(ctx context.Context, e *sessionEntry, drop bool) er
 	if e == nil {
 		return nil
 	}
+	// 关闭前先发 invalidating，让前端丢掉该会话的内联文件缓存与在途读取。
+	a.emitPreviewLifecycle(e, "invalidating", "")
 	a.mu.Lock()
 	id := ""
 	if !e.closed {
 		id = e.id
 	}
+	emit := e.emit
 	a.mu.Unlock()
 	if id != "" {
 		if err := a.mgr.Close(ctx, id); err != nil {
@@ -1157,6 +1161,7 @@ func (a *App) closeEntryHeld(ctx context.Context, e *sessionEntry, drop bool) er
 	a.mu.Unlock()
 	a.dropArtifacts(e.id)
 	a.stopPreview(previewWorkspaceOf(e))
+	emitPreviewLifecycleTo(emit, e.id, "closed", "")
 	return nil
 }
 
