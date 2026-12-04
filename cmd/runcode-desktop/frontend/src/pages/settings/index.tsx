@@ -14,6 +14,7 @@ import { BRAND } from '@/core/brand'
 import { Section } from './section'
 import { AccountSection } from './account'
 import { SessionSection } from './session'
+import { PersonalizationSection } from './personalization'
 import { CustomModelsSection } from './custom-models'
 import { VisionSection } from './vision'
 import { ProxySection } from './proxy'
@@ -122,6 +123,7 @@ export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchMod
           onHarmJudgeVotes={setHarmJudgeVotes}
           modelOpts={modelOpts}
         />
+        <PersonalizationSection workspace={info?.cwd ?? ''} />
         <CustomModelsSection models={customModels} onChanged={setCustomModels} />
         <VisionSection tenantId={activeTenantId} platform={platformModels} custom={customModels} onPlatformChanged={setPlatformModels} />
         <ProxySection />
