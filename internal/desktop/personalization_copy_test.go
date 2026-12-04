@@ -35,6 +35,38 @@ func TestPersonalizationContentPromptUsesNewTerms(t *testing.T) {
 	}
 }
 
+func TestInjectedRuntimeEnvironmentPromptUsesPersonalizationContentTerminology(t *testing.T) {
+	got := promptSection([]string{"- Python 3.12 is ready."})
+	for _, want := range []string{
+		"supersedes older notes",
+		"for example in saved personalization content",
+		"missing or unusable interpreters",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("runtime environment prompt missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(strings.ToLower(got), "memory") {
+		t.Fatalf("runtime environment prompt still uses legacy terminology:\n%s", got)
+	}
+}
+
+func TestInjectedPrivilegePromptUsesPersonalizationContentTerminology(t *testing.T) {
+	got := privilegePrompt()
+	for _, want := range []string{
+		"supersedes older notes",
+		"for example in saved personalization content",
+		"saying sudo is refused",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("privilege prompt missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(strings.ToLower(got), "memory") {
+		t.Fatalf("privilege prompt still uses legacy terminology:\n%s", got)
+	}
+}
+
 func TestPersonalizationContentErrorsAvoidOldTerms(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "not-a-directory")
 	if err := os.WriteFile(blocker, []byte("block"), 0o600); err != nil {
