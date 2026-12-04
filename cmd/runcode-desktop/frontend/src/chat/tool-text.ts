@@ -68,6 +68,9 @@ export function toolVerbTarget(t: ToolEvent): { verb: string; target: string } {
     case 'install_runtime':
       target = RUNTIME_LABEL[String(o.runtime ?? '').trim().toLowerCase()] ?? String(o.runtime ?? '')
       break
+    case 'image_generate':
+      target = clip(String(o.displayIntent ?? o.message ?? o.prompt ?? ''), 44)
+      break
     default:
       target = basename(t.files?.[0]?.path) || basename(String(o.path ?? ''))
   }

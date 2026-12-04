@@ -7,7 +7,9 @@ import { useQuestionRetry } from '@/session/use-question-retry'
 // session/ 下对应的 hook，需要改样子去 shell/ 或各页面。
 import { useEffect, useRef, useState } from 'react'
 import { usePersistentBool } from '@/hooks/use-persistent-state'
-import { errText, loadConfig, passportLogout, type SessionInfo } from '@/core/bridge'
+import { errText, getImageGenerationSettings, loadConfig, passportLogout, type SessionInfo } from '@/core/bridge'
+import { formatImageGenerationNote, type AssistantImageGenerationNote } from '@/chat/image-generation-note'
+import type { SettingsSectionId } from '@/pages/settings/navigation-model'
 import { passportDisplayName } from '@/core/passport-account'
 import { BRAND } from '@/core/brand'
 import { isPreviewable, toWorkspaceRel } from '@/preview/classify'
@@ -49,6 +51,11 @@ export type View = 'chat' | 'settings' | 'plugins' | 'market' | 'permissions' | 
 
 export default function App() {
   const [view, setView] = useState<View>('chat')
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId | undefined>()
+  const openSettings = (section?: SettingsSectionId) => {
+    setSettingsSection(section)
+    setView('settings')
+  }
   // 输入草稿按会话存：在 A 里写了一半切到 B，那半句不该跟着过去。
   const taRef = useRef<HTMLTextAreaElement>(null)
   // 侧栏折叠态：上提到这里，让折叠开关能放到主栏顶部状态条（「空闲」前），
@@ -111,6 +118,15 @@ export default function App() {
     sessionId: focusedId, input, setInput, textarea: taRef, notify: toast.show,
   })
 
+  const imageGenNoteRef = useRef<AssistantImageGenerationNote>(formatImageGenerationNote({}))
+  async function refreshImageGenerationNote(): Promise<AssistantImageGenerationNote> {
+    const cfg = await loadConfig()
+    const s = await getImageGenerationSettings(cfg.tenantId ?? '')
+    const note = formatImageGenerationNote({ modelName: s.defaultModel?.name, size: s.defaultSize })
+    imageGenNoteRef.current = note
+    return note
+  }
+
   const conversation = useConversation({
     focusedId,
     infoRef,
@@ -119,6 +135,7 @@ export default function App() {
     onFilesChanged: workspace.refresh,
     // 模型调用 open_preview 时给的是绝对路径（或工作区相对路径），统一换算后再开。
     onOpenPreview: preview.openReference,
+    getImageGenerationNote: () => refreshImageGenerationNote().catch(() => imageGenNoteRef.current),
   })
 
 
@@ -244,7 +261,10 @@ export default function App() {
           onSwitchWorkspace={() => { if (!session.switching) void session.pickWorkspaceAndOpen() }}
           onDelete={session.deleteRecent}
           view={view}
-          onNav={setView}
+          onNav={(v) => {
+            setSettingsSection(undefined)
+            setView(v)
+          }}
           onNew={() => {
             if (session.switching) return
             setView('chat')
@@ -292,6 +312,7 @@ export default function App() {
 
           {view === 'settings' ? (
             <SettingsPage
+              initialSection={settingsSection}
               initial={session.initialReq ?? {}}
               info={session.info}
               busy={conversation.busy}
@@ -322,7 +343,7 @@ export default function App() {
           ) : view === 'memory' ? (
             <MemoryPage />
           ) : view === 'usage' ? (
-            <UsagePage passport={passport} onOpenSettings={() => setView('settings')} />
+            <UsagePage passport={passport} onOpenSettings={() => openSettings()} />
           ) : (
             <>
               <ArtifactActionsContext.Provider value={preview.actions}><ChatPane
@@ -348,6 +369,8 @@ export default function App() {
                 onOpenFile={preview.openFile}
                 onOpenCodePreview={preview.openCodePreview}
                 sessionId={session.info?.sessionId}
+                sessionGeneration={String((session.info as { generation?: string } | null)?.generation ?? '')}
+                onOpenImageGenerationSettings={() => openSettings('image-generation')}
                 onReviewEdit={preview.openDiff}
                 onUndoEdit={(id) => void conversation.undo(id)}
                 resolveFile={workspace.resolve}

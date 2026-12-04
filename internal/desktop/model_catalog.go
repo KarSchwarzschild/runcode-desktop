@@ -22,10 +22,13 @@ const (
 var errModelCatalogUnavailable = errors.New("获取平台模型目录失败")
 
 type modelCatalog struct {
-	models map[string]PassportModel
-	// visionDefaults comes from the raw Bridge list, before ID dedupe: two
-	// entries claiming vision_default are a misconfiguration to report, not
-	// something the map may quietly collapse into one.
+	// models 只收文本能力条目，供聊天／判定／预算／识图查找。
+	// 生图条目单独放在 imageGeneration（顺序在 imageOrder），避免纯生图混进文本选择器。
+	models          map[string]PassportModel
+	imageGeneration map[string]PassportModel
+	imageOrder      []string
+	// visionDefaults 来自 Bridge 原始列表、ID 去重之前：两条都标 vision_default
+	// 是要上报的配置错误，不能被 map 默默压成一条。
 	visionDefaults []PassportModel
 	at             time.Time
 }
@@ -40,16 +43,29 @@ func modelCatalogKey(scope modelReference, actor string) string {
 	return fmt.Sprintf("%q/%q/%q", scope.Bridge, scope.TenantID, actor)
 }
 
-// Catalogs are immutable snapshots. Publish under the requesting identity, never
-// whichever account happens to be logged in when a slow response arrives.
-func (a *App) rememberModelCatalog(scope modelReference, actor string, models []PassportModel) {
-	next := modelCatalog{models: make(map[string]PassportModel, len(models)), at: time.Now()}
+func modelCatalogFromModels(models []PassportModel) modelCatalog {
+	next := modelCatalog{models: make(map[string]PassportModel, len(models)), imageGeneration: map[string]PassportModel{}, at: time.Now()}
 	for _, m := range models {
+		if isImageGenerationModel(m) {
+			if _, seen := next.imageGeneration[m.ID]; !seen {
+				next.imageOrder = append(next.imageOrder, m.ID)
+			}
+			next.imageGeneration[m.ID] = m
+		}
+		if !isChatModel(m) {
+			continue
+		}
 		next.models[m.ID] = m
 		if m.VisionDefault {
 			next.visionDefaults = append(next.visionDefaults, m)
 		}
 	}
+	return next
+}
+
+// 目录是不可变快照。按发起请求时的身份发布；迟到响应绝不能挂到「此刻登录」的账号上。
+func (a *App) rememberModelCatalog(scope modelReference, actor string, models []PassportModel) {
+	next := modelCatalogFromModels(models)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.modelCatalogs == nil || len(a.modelCatalogs) >= 64 {

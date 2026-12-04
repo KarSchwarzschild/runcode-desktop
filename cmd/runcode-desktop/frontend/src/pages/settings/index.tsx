@@ -1,5 +1,5 @@
 // 设置页：左侧目录 + 右侧单卡。可保存卡自带底部「保存 / 取消」。
-// mail / image-generation 仅保留 section id，本 PR 不挂正文。
+// mail 仅保留 section id，本 PR 不挂正文。
 import { useEffect, useMemo, useState } from 'react'
 import { toModelOptions, type ModelOption } from '@/ui/model-picker'
 import {
@@ -13,6 +13,7 @@ import { AccountSection } from './account'
 import { SessionSection } from './session'
 import { CustomModelsSection } from './custom-models'
 import { VisionSection } from './vision'
+import { ImageGenerationSection } from './image-generation'
 import { ProxySection } from './proxy'
 import { RecorderSection } from './recorder'
 import { ContextSection } from './context'
@@ -77,6 +78,7 @@ export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchMod
   const caps = useMemo(() => ({
     recorderEnabled: !!BRAND.features.recorder,
     auditSupported,
+    imageGenerationEnabled: true,
   }), [auditSupported])
   const categories = useMemo(() => buildSettingsNavigation(caps), [caps])
   const visible = useMemo(() => visibleSectionIds(categories), [categories])
@@ -234,8 +236,9 @@ export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchMod
             <div className="font-mono text-[13px] text-muted break-all">{info?.cwd || '—'}</div>
           </Section>
         )
-      case 'mail':
       case 'image-generation':
+        return <ImageGenerationSection tenantId={activeTenantId} />
+      case 'mail':
         return null
       default:
         return null

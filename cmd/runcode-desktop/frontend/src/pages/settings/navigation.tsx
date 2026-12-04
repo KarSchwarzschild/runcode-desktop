@@ -12,7 +12,7 @@ const SECTION_ICONS: Record<SettingsSectionId, string> = {
   'custom-models': 'plug',
   'model-context': 'settings',
   vision: 'eye',
-  'image-generation': 'file-image',
+  'image-generation': 'image-gen',
   recorder: 'mic',
   proxy: 'globe',
   runtimes: 'terminal',

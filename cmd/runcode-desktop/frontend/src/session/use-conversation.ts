@@ -32,6 +32,19 @@ import {
   type AgentNested,
   type Block,
 } from '@/chat/blocks'
+import {
+  isUnconfiguredImageGenerationNote,
+  loadImageGenerationNoteMap,
+  rehydrateAssistantNotes,
+  saveImageGenerationNote,
+  shouldStampUnconfiguredImageGenerationNote,
+  stampTurnAssistantNote,
+  type AssistantImageGenerationNote,
+} from '@/chat/image-generation-note'
+import {
+  IMAGE_GENERATION_TOOL,
+  isGeneratedImageRel,
+} from '@/core/image-generation'
 import { basename } from '@/core/paths'
 import { digestDisplayText, docDisplayText, minutesDisplayText, parseRecordingMarker, type RecordingMark } from '@/recorder/minutes'
 import {
@@ -46,7 +59,15 @@ const now = () =>
 
 export type Conversation = ReturnType<typeof useConversation>
 
-export function useConversation({ focusedId, infoRef, permissions, onFilesChanged, onOpenPreview, showToast }: {
+type PendingImageGenerationNote = {
+  sessionId: string
+  note: AssistantImageGenerationNote
+  observed: boolean
+  finished: boolean
+  questionId?: string
+}
+
+export function useConversation({ focusedId, infoRef, permissions, onFilesChanged, onOpenPreview, showToast, getImageGenerationNote }: {
   /** focusedId 是当前**看得见**的那条会话。状态每会话存一份，渲染只取这一条。 */
   focusedId: string
   infoRef: RefObject<SessionInfo | null>
@@ -58,6 +79,7 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
   onFilesChanged: () => void
   onOpenPreview: (artifact: import('@/core/bridge').ArtifactReference) => void
   showToast: (text: string) => void
+  getImageGenerationNote?: () => Promise<AssistantImageGenerationNote>
 }) {
   // 每会话一份状态。引擎本来就是多会话的，每条信封都带 sessionId；存成一份全局
   // 状态时，后台会话的输出会记到前台会话头上。planOpen 不在其中——它是"胶囊下拉
@@ -71,6 +93,12 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
   // 读 focusedId）。事件本身按信封里的 id 落，这个只用于判断"要不要动界面"。
   const focusedRef = useRef(focusedId)
   focusedRef.current = focusedId
+  // 每轮在提交时冻结尾注，但只有实际出现 image_generate、TurnEnd 完成并拿到
+  // questionId 后才同时盖章和落盘，避免普通回复继承生图模型说明。
+  const pendingImageGenByUserBlock = useRef(new Map<string, PendingImageGenerationNote>())
+  const activeImageGenBlockBySession = useRef(new Map<string, string>())
+  const getImageGenNoteRef = useRef(getImageGenerationNote)
+  getImageGenNoteRef.current = getImageGenerationNote
 
   // patch 改**指定**会话；下面那组 setXxx 是"改聚焦会话"的薄壳，签名与原来的
   // useState setter 一致，所以发送/停止/压缩那些本来就只作用于当前会话的动作
@@ -88,6 +116,45 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
       return next === s.blocks ? s : { ...s, blocks: next }
     })
   }, [patch])
+
+  const finalizeImageGenerationNote = useCallback((sessionId: string, blockId: string, dropUnused = false) => {
+    const pending = pendingImageGenByUserBlock.current.get(blockId)
+    if (!pending || pending.sessionId !== sessionId) return
+    if (!pending.observed || !pending.finished || !pending.questionId) {
+      if (dropUnused && pending.finished && !pending.observed) {
+        pendingImageGenByUserBlock.current.delete(blockId)
+        if (activeImageGenBlockBySession.current.get(sessionId) === blockId) activeImageGenBlockBySession.current.delete(sessionId)
+      }
+      return
+    }
+    pendingImageGenByUserBlock.current.delete(blockId)
+    if (activeImageGenBlockBySession.current.get(sessionId) === blockId) {
+      blocksOf(sessionId, (prev) => stampTurnAssistantNote(prev, pending.note))
+      activeImageGenBlockBySession.current.delete(sessionId)
+    }
+    try {
+      saveImageGenerationNote(sessionId, pending.questionId, pending.note)
+    } catch {
+      // localStorage 失败不能阻断对话终态；界面尾注已经按冻结值落下。
+    }
+  }, [blocksOf])
+
+  const observeImageGeneration = useCallback((sessionId: string) => {
+    const ready: string[] = []
+    for (const [blockId, pending] of pendingImageGenByUserBlock.current) {
+      if (pending.sessionId !== sessionId) continue
+      pending.observed = true
+      ready.push(blockId)
+    }
+    for (const blockId of ready) finalizeImageGenerationNote(sessionId, blockId)
+  }, [finalizeImageGenerationNote])
+
+  const discardImageGenerationTurn = useCallback((sessionId: string) => {
+    for (const [blockId, pending] of pendingImageGenByUserBlock.current) {
+      if (pending.sessionId === sessionId) pendingImageGenByUserBlock.current.delete(blockId)
+    }
+    activeImageGenBlockBySession.current.delete(sessionId)
+  }, [])
 
   type Upd<T> = T | ((prev: T) => T)
   const apply = <T,>(u: Upd<T>, prev: T): T => (typeof u === 'function' ? (u as (p: T) => T)(prev) : u)
@@ -162,11 +229,20 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
         }
         // 只有**看得见**的那条会话才准打开预览面板:后台会话弹一个面板出来会把
         // 用户正在看的东西顶掉,而他甚至不知道那是哪条会话干的。
+        if (!ev.parentToolUseID && ev.toolName === IMAGE_GENERATION_TOOL) {
+          observeImageGeneration(sessionOf(env))
+        }
         if (ev.toolName === 'open_preview') {
           const artifact = ev.data as import('@/core/bridge').ArtifactReference | undefined
           if (artifact?.reference) {
-            if (!ev.parentToolUseID && artifact.sessionId === sessionOf(env) && sessionOf(env) === focusedRef.current) cb.current.onOpenPreview(artifact)
-            else void releaseArtifact(artifact.reference).catch(() => {})
+            const rel = (artifact.path || '').replace(/\\/g, '/')
+            if (isGeneratedImageRel(rel)) {
+              void releaseArtifact(artifact.reference).catch(() => {})
+            } else if (!ev.parentToolUseID && artifact.sessionId === sessionOf(env) && sessionOf(env) === focusedRef.current) {
+              cb.current.onOpenPreview(artifact)
+            } else {
+              void releaseArtifact(artifact.reference).catch(() => {})
+            }
           }
         }
         blocksOf(sessionOf(env), (prev) => {
@@ -199,10 +275,10 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
           if (idx >= 0) {
             const existing = next[idx] as Extract<Block, { kind: 'tool' }>
             next = [...next]
-            next[idx] = { ...existing, tool: mergeTool(existing.tool, ev) }
+            next[idx] = { ...existing, sessionId: existing.sessionId || sessionOf(env), tool: mergeTool(existing.tool, ev) }
             return next
           }
-          return [...next, { kind: 'tool', id: nextID(), tool: ev }]
+          return [...next, { kind: 'tool', id: nextID(), sessionId: sessionOf(env), tool: ev }]
         })
       }),
       // Live context occupancy: emitted before every model round-trip inside a turn,
@@ -269,6 +345,32 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
           if (end.inputTokens > 0 || end.outputTokens > 0) {
             next = [...next, { kind: 'usage', id: nextID(), inTok: end.inputTokens, outTok: end.outputTokens, durMs: end.durationMs }]
           }
+          // 生图尾注必须在本 updater 内同步盖章。未配置时模型常不发 image_generate，
+          // 仍按失败引导盖尾注；已观察到调用但 questionId 未到则保留待回执。
+          for (const [blockId, pending] of [...pendingImageGenByUserBlock.current]) {
+            if (pending.sessionId !== sid) continue
+            pending.finished = true
+            if (!pending.observed
+              && isUnconfiguredImageGenerationNote(pending.note)
+              && shouldStampUnconfiguredImageGenerationNote(next)) {
+              pending.observed = true
+            }
+            if (pending.observed && pending.questionId) {
+              next = stampTurnAssistantNote(next, pending.note)
+              try {
+                saveImageGenerationNote(sid, pending.questionId, pending.note)
+              } catch { /* localStorage 失败不阻断终态 */ }
+              pendingImageGenByUserBlock.current.delete(blockId)
+              if (activeImageGenBlockBySession.current.get(sid) === blockId) {
+                activeImageGenBlockBySession.current.delete(sid)
+              }
+            } else if (!pending.observed) {
+              pendingImageGenByUserBlock.current.delete(blockId)
+              if (activeImageGenBlockBySession.current.get(sid) === blockId) {
+                activeImageGenBlockBySession.current.delete(sid)
+              }
+            }
+          }
           return next
         })
       }),
@@ -282,6 +384,7 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
         // 原因"。turnErrorText 兜住这层判断并给空原因兜底。
         const text = turnErrorText(error, userStopped.current.has(sid))
         userStopped.current.delete(sid)
+        discardImageGenerationTurn(sid)
         blocksOf(sid, (prev) => {
           const base = finalizeTools(finalizeStreaming(prev))
           return text === null ? base : [...base, { kind: 'error', id: nextID(), text }]
@@ -326,7 +429,7 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
     // 只订阅一次:引擎事件是进程级的,重订阅会漏事件也会重复处理。列进依赖的三个
     // 都是稳定引用(infoRef 是 ref;patch/blocksOf 经 useCallback 固定),所以这条
     // 依赖数组不会导致重订阅;其余外部回调经上面的 cb ref 取最新值。
-  }, [infoRef, patch, blocksOf])
+  }, [infoRef, patch, blocksOf, observeImageGeneration, discardImageGenerationTurn])
 
   // Pin the conversation to the bottom while output streams, but only if the user
   // is already at (or near) the bottom — once they scroll up to read, streaming
@@ -357,14 +460,31 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
     const blockId = nextID()
     userStopped.current.delete(sid)
     chatStick.current = true
+    let note: AssistantImageGenerationNote | null = null
+    try {
+      note = (await getImageGenNoteRef.current?.()) ?? null
+    } catch { note = null }
+    if (note) {
+      pendingImageGenByUserBlock.current.set(blockId, {
+        sessionId: sid, note, observed: false, finished: false,
+      })
+      activeImageGenBlockBySession.current.set(sid, blockId)
+    }
     blocksOf(sid, (prev) => [...prev, { kind: 'user', id: blockId, text: display ?? req.text, ts: now(), attachments: names }])
     patch(sid, (s) => ({ ...s, busy: true }))
     try {
       const receipt = await submitQuestion(req)
       blocksOf(sid, (prev) => prev.map((b) => b.id === blockId && b.kind === 'user' ? { ...b, questionId: receipt.questionId } : b))
+      const pending = pendingImageGenByUserBlock.current.get(blockId)
+      if (pending && receipt.questionId) {
+        pending.questionId = receipt.questionId
+        finalizeImageGenerationNote(sid, blockId)
+      }
       // Never set busy here: a fast model may have already emitted turn:end.
       return true
     } catch (e) {
+      pendingImageGenByUserBlock.current.delete(blockId)
+      if (activeImageGenBlockBySession.current.get(sid) === blockId) activeImageGenBlockBySession.current.delete(sid)
       blocksOf(sid, (prev) => {
         const remaining = prev.filter((b) => b.id !== blockId)
         const last = remaining[remaining.length - 1]
@@ -447,6 +567,7 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
   // 调用时机很关键：use-session 里 reset() 跟在 setInfo(新会话) 之后同步调用，
   // 那一刻 React 还没重渲染，focusedRef 仍指着**旧**会话——正是要删的那个。
   function reset() {
+    discardImageGenerationTurn(focusedRef.current)
     setConvs((m) => dropConv(m, focusedRef.current))
     setPlanOpen(false)
   }
@@ -504,6 +625,7 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
         return [{
           kind: 'tool',
           id: nextID(),
+          sessionId: sid,
           tool: {
             type: t.isError ? 'failed' : 'completed',
             toolName: t.toolName,
@@ -514,10 +636,12 @@ export function useConversation({ focusedId, infoRef, permissions, onFilesChange
             message: t.isError ? 'completed with error' : 'completed',
             files: matched ?? (t.path ? [{ path: t.path }] : undefined),
             output: matched ? [] : lines,
+            data: t.imageGeneration,
           },
         }]
       }),
     )
+    setBlocks((prev) => (sid ? rehydrateAssistantNotes(prev, loadImageGenerationNoteMap(sid)) : prev))
     const edits = (await listEdits(sid)) ?? []
     if (isStale()) return
     if (edits.length > 0) {

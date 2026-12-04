@@ -1,17 +1,9 @@
 // 回合结束自动侧栏的候选收集：从本回合块里抽出路径，并排除「生成图片」产物。
 // 生图不自动打开右侧预览；普通 Write/Edit 与正文提到的 pptx/md 等仍可进入。
-// 工具名和目录规则先写在本文件。PR2 接入生图模块后再换成那份正式常量。
 import { toolTargetPath } from '@/chat/tool-text'
 import type { Block } from '@/chat/blocks'
+import { IMAGE_GENERATION_TOOL, isGeneratedImageRel } from '@/core/image-generation'
 import { extractFilePaths, toWorkspaceRel } from '@/preview/classify'
-
-const IMAGE_GENERATION_TOOL = 'image_generate'
-const GENERATED_IMAGE_DIR = '生成图片/'
-
-function isGeneratedImageRel(path: string): boolean {
-  const normalized = normRel(path ?? '')
-  return normalized.startsWith(GENERATED_IMAGE_DIR) || normalized.includes('/' + GENERATED_IMAGE_DIR)
-}
 
 function normRel(p: string): string {
   return p.replace(/\\/g, '/').replace(/^\.\//, '')

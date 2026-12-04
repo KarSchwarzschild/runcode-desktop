@@ -156,6 +156,13 @@ var CommandKinds = map[string]hostproto.CommandKind{
 	"InstallUpdate":    hostproto.CommandTrigger,
 	"RevealUpdate":     hostproto.CommandTrigger,
 
+	// 文生图（IMG-GEN-001）：设置查询与保存。保存是带 revision 的幂等设置——
+	// 同一目标重复提交返回当前视图，不重复增加 revision。没有直接生图的命令：真实
+	// 生成只经 image_generate 工具。
+	"ListImageGenerationModels":   hostproto.CommandQuery,
+	"GetImageGenerationSettings":  hostproto.CommandQuery,
+	"SaveImageGenerationSettings": hostproto.CommandIdempotentSet,
+
 	// 用量统计（USAGE-001）：只读本机平台调用记录；不提供重算、导出或读取日志正文。
 	"GetUsageOverview":     hostproto.CommandQuery,
 	"GetUsageRequests":     hostproto.CommandQuery,

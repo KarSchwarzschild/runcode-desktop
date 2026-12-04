@@ -28,6 +28,8 @@ export type {
   ContextAuditInfo,
   ContextCompaction,
   ModelReference, VisionSettings, SaveVisionSettingsRequest, SetPlatformImageCapabilityRequest,
+  ImageGenerationArtifact, ImageGenerationCatalog, ImageGenerationModel, ImageGenerationProfile,
+  ImageGenerationResult, ImageGenerationSettings, SaveImageGenerationSettingsRequest,
   CustomModel,
   Decision,
   EditDiff,
@@ -100,7 +102,7 @@ export type {
 // expose it under a collision-free name (the old handwritten bridge exported no
 // error type, so nothing depends on the bare name).
 export type { Error as ProtocolError } from './protocol/types'
-export { Events, ToolEventTypes, Decisions, ErrCodes, PlanStages, PlanStates, SkillInstallStages, UpdateStages, RuntimePackIds, RuntimeStages, ProtocolVersion } from './protocol/types'
+export { Events, ToolEventTypes, Decisions, ErrCodes, PlanStages, PlanStates, SkillInstallStages, UpdateStages, RuntimePackIds, RuntimeStages, ImageGenerationSubmissionStatuses, ProtocolVersion } from './protocol/types'
 
 export type { PassportTenant } from './protocol/types'
 
@@ -132,6 +134,7 @@ export {
   interrupt,
   listAgents,
   getVisionSettings, saveVisionSettings, setPlatformImageCapability,
+  getImageGenerationSettings, listImageGenerationModels, saveImageGenerationSettings,
   listCustomModels,
   listEdits,
   listFiles,

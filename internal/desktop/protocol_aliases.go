@@ -37,6 +37,10 @@ const (
 	EventHarmAutoAllow     = protocol.EventHarmAutoAllow
 	EventPlanUpdated       = protocol.EventPlanUpdated
 	EventPassportChanged   = protocol.EventPassportChanged
+
+	ImageGenerationSubmissionNotSubmitted = protocol.ImageGenerationSubmissionNotSubmitted
+	ImageGenerationSubmissionAttempted    = protocol.ImageGenerationSubmissionAttempted
+	ImageGenerationSubmissionUnknown      = protocol.ImageGenerationSubmissionUnknown
 )
 
 // 阶段化计划模式的阶段与运行状态值,同样再导出(文档在 protocol 包)。
@@ -119,6 +123,15 @@ type (
 	PassportModel  = protocol.PassportModel
 	OABlocked      = protocol.OABlocked
 	PassportTenant = protocol.PassportTenant
+
+	// 文生图设置与回放结果。
+	ImageGenerationProfile             = protocol.ImageGenerationProfile
+	ImageGenerationModel               = protocol.ImageGenerationModel
+	ImageGenerationCatalog             = protocol.ImageGenerationCatalog
+	ImageGenerationSettings            = protocol.ImageGenerationSettings
+	SaveImageGenerationSettingsRequest = protocol.SaveImageGenerationSettingsRequest
+	ImageGenerationArtifact            = protocol.ImageGenerationArtifact
+	ImageGenerationResult              = protocol.ImageGenerationResult
 
 	// Custom direct-connection models.
 	CustomModel            = protocol.CustomModel

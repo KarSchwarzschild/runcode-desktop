@@ -164,6 +164,16 @@ export const RuntimeStages = {
 // RuntimeStage is the closed set of install stages — the shell drives this pipeline itself, so an unknown value is a bug, not a newer peer.
 export type RuntimeStage = (typeof RuntimeStages)[keyof typeof RuntimeStages];
 
+// Mirrors the protocol.ImageGenerationSubmission* constants. Local image-generation submission dispositions; they do not prove upstream receipt or billing.
+export const ImageGenerationSubmissionStatuses = {
+  Attempted: 'attempted',
+  NotSubmitted: 'not_submitted',
+  Unknown: 'unknown',
+} as const;
+
+// ImageGenerationSubmissionStatus is the closed set of local send-boundary dispositions.
+export type ImageGenerationSubmissionStatus = (typeof ImageGenerationSubmissionStatuses)[keyof typeof ImageGenerationSubmissionStatuses];
+
 // Mirrors protocol.AgentInfo. AgentInfo is one sub-agent for the UI's sub-agent manager.
 export interface AgentInfo {
   name: string;
@@ -397,6 +407,61 @@ export interface HarmAutoAllow {
   count: number;
 }
 
+// Mirrors protocol.ImageGenerationArtifact. ImageGenerationArtifact 是一张已保存图片，路径相对工作区。
+export interface ImageGenerationArtifact {
+  path: string;
+  mimeType: string;
+  bytes: number;
+  width: number;
+  height: number;
+}
+
+// Mirrors protocol.ImageGenerationCatalog. ImageGenerationCatalog 列出某一账号／Bridge／租户作用域下的生图模型。 Models 为空表示「确实没有」；查询失败必须是错误，不能冒充空目录。
+export interface ImageGenerationCatalog {
+  scopeId: string;
+  models: ImageGenerationModel[] | null;
+}
+
+// Mirrors protocol.ImageGenerationModel. ImageGenerationModel 是设置页目录中的一条候选。
+export interface ImageGenerationModel {
+  model: ModelReference;
+  provider: string;
+  profile: ImageGenerationProfile;
+}
+
+// Mirrors protocol.ImageGenerationProfile. ImageGenerationProfile 是网关声明的单模型参数档案。 Available=false 表示组合尚未 verified，UnavailableReason 说明原因。
+export interface ImageGenerationProfile {
+  available: boolean;
+  supportedSizes: string[] | null;
+  defaultSize: string;
+  responseFormats: string[] | null;
+  unavailableReason?: string;
+}
+
+// Mirrors protocol.ImageGenerationResult. ImageGenerationResult 是模型工具正文、现场工具事件与历史回放共用的有界结果。 从不携带图片字节、Base64、签名 URL 或凭据。Status 为 succeeded／failed／ unknown／cancelled／save_failed；SubmissionStatus 表示本地是否进入发送尝试； AccountingStatus 为 verified／unverified／ambiguous／observed_mismatch，与前两者 独立——自动路径一律 unverified，历史缺提交字段按 unknown。
+export interface ImageGenerationResult {
+  version: number;
+  generationId: string;
+  status: string;
+  code?: string;
+  model: string;
+  size: string;
+  images: ImageGenerationArtifact[] | null;
+  message?: string;
+  displayIntent?: string;
+  requestId?: string;
+  submissionStatus?: string;
+  accountingStatus: string;
+}
+
+// Mirrors protocol.ImageGenerationSettings. ImageGenerationSettings 是某一作用域已保存的默认项。
+export interface ImageGenerationSettings {
+  scopeId: string;
+  revision: number;
+  defaultModel?: ModelReference;
+  defaultSize: string;
+}
+
 // Mirrors protocol.Info. Info is the handshake payload describing the host's protocol support.
 export interface Info {
   protocolVersion: number;
@@ -531,6 +596,8 @@ export interface OutputLine {
 
 // Mirrors protocol.PassportModel. PassportModel 是 Bridge /v1/models 列表项。 Local 及其后两个字段是本产品对 OpenAI 模型清单的扩展，由基座的 bridge.catalog 下发（改 ConfigMap 即生效，客户端不必发版）: - Local 标记该模型的推理在内网完成。**客户端只认这个标记、不做二次判断**—— "这个 id 的渠道到底指向哪里"只有基座知道，把它写死在客户端等于让两处事实 互相漂移。标记错了的后果是保密数据出内网，所以基座那边要在配置旁写明依据。 - LocalDefault 指定 Local 模型里默认用哪一个。只标 Local 不够:清单顺序一变 就换了模型，而"换哪个模型"必须是显式声明。 - ContextTokens / MaxOutputTokens / MaxHistoryMessages 是逐模型默认预算。 新 Bridge 同时声明三项；缺失输出/历史字段表示旧目录，不能沿用其他模型的值。 VisionDefault is the unique tenant-authorized platform image fallback, not OA.
 export interface PassportModel {
+  imageGeneration?: ImageGenerationProfile;
+  capabilities?: string[] | null;
   maxOutputTokens?: number;
   maxHistoryMessages?: number;
   visionDefault?: boolean;
@@ -803,6 +870,7 @@ export interface ResumedTool {
   input?: string;
   isError: boolean;
   output?: string;
+  imageGeneration?: ImageGenerationResult;
 }
 
 // Mirrors protocol.RetryNotice. RetryNotice reports that an LLM request failed transiently and is being retried.
@@ -867,6 +935,15 @@ export interface SaveCustomModelRequest {
   authMode?: string;
   apiKey?: string;
   clearAPIKey?: boolean;
+}
+
+// Mirrors protocol.SaveImageGenerationSettingsRequest. SaveImageGenerationSettingsRequest 替换某一作用域的默认。DefaultModel 为 nil 表示清除。不带 Bridge／账号字段：宿主从当前身份推导作用域，并拒绝过期 ScopeID。
+export interface SaveImageGenerationSettingsRequest {
+  tenantId: string;
+  scopeId: string;
+  expectedRevision: number;
+  defaultModel?: ModelReference;
+  defaultSize: string;
 }
 
 // Mirrors protocol.SaveModelContextSettingsRequest. SaveModelContextSettingsRequest replaces or clears one model preference.

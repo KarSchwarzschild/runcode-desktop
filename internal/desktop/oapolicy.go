@@ -6,8 +6,9 @@ package desktop
 //
 // 切到本地模型解决的是"历史发给谁"。但历史还能**被模型自己搬出去**:它可以把一条
 // 待办的标题拼进 WebSearch 的搜索词,那串词会经 Bridge 送到 AI.Core 的搜索服务,
-// 再送到外部搜索引擎。WebFetch 同理(URL 里可以带任何东西)。模型不必有恶意——它
-// 可能只是想帮用户"查一下这个文件号是什么意思"。
+// 再送到外部搜索引擎。WebFetch 同理(URL 里可以带任何东西)，image_generate 也会把
+// 提示词送到平台生图服务。模型不必有恶意——它可能只是想帮用户"查一下这个文件号
+// 是什么意思"。
 //
 // # 为什么用权限层而不是"不装这两个工具"
 //
@@ -22,11 +23,12 @@ package desktop
 //
 // Bash 本来就要逐次审批,用户点了确认就是用户自己的决定,那是知情的授权而不是模型
 // 的自作主张。而且这是一个办公助手,封掉 Bash 等于让它在锁定后基本不能干活。这里
-// 封的是**不需要用户点头就能出网**的那两条。
+// 封的是**不需要用户点头就能出网**的 WebSearch、WebFetch、image_generate。
 
 import (
 	"context"
 
+	"github.com/wt68/runcode/internal/imagegentool"
 	"gitlab.ouc-online.com.cn/aibase/agentloop/permissions"
 	"gitlab.ouc-online.com.cn/aibase/agentloop/tools/webfetch"
 	"gitlab.ouc-online.com.cn/aibase/agentloop/tools/websearch"
@@ -47,6 +49,7 @@ const reasonOALocked permissions.Reason = "oa_locked"
 var oaEgressTools = map[string]bool{
 	websearch.Tool{}.Name(): true,
 	webfetch.Tool{}.Name():  true,
+	imagegentool.Name:       true,
 }
 
 // oaLockPolicy 在会话被 OA 锁定后拒绝出网工具,其余一律透传给内层策略。

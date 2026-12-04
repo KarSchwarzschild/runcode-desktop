@@ -1,10 +1,10 @@
 // ChatPane 是对话流本身：顶部的计划进度胶囊、可滚动的消息区（把 groupBlocks 分好
 // 的组映射成各类卡片）、空态与"思考中"指示。纯展示——所有交互都经 props 回调。
-import { type ReactNode } from 'react'
+import { useMemo, type ReactNode } from 'react'
 import { Logo } from '@/ui/icons'
 import { BRAND } from '@/core/brand'
 import { shortenPath } from '@/core/paths'
-import { groupBlocks, type Block } from '@/chat/blocks'
+import { groupBlocks, type Block, type Group } from '@/chat/blocks'
 import { type RecordingMark } from '@/recorder/minutes'
 import { diffStats, hasDiff } from '@/chat/tool-text'
 import { AgentTaskGroup } from '@/chat/agent-task'
@@ -15,6 +15,19 @@ import { BlockView } from '@/chat/block-view'
 import { BotRow } from '@/chat/bot-row'
 import { EditedCards } from '@/chat/edited-card'
 import { ExecutionCard } from '@/chat/execution-card'
+import { GeneratedImagePreview } from '@/chat/generated-image-preview'
+import {
+  buildGeneratedImagePresentation,
+  isMergedRasterOpenPreview,
+  type GeneratedImagePresentation,
+} from '@/chat/generated-image-presentation'
+import {
+  isImageGenerateToolRunning,
+  isImageGenerationResult,
+  shouldShowImageGenerationStage,
+} from '@/core/image-generation'
+import { GeneratedImageViewerHost } from '@/chat/generated-image-viewer'
+import { GeneratedImageViewerProvider, useGeneratedImageViewer } from '@/chat/generated-image-viewer-context'
 import { PlanPill } from '@/chat/plan-pill'
 import { PlanBoard, PlanStageBar } from '@/chat/plan-board'
 import { ReplyArtifacts } from '@/chat/reply-artifacts'
@@ -31,6 +44,7 @@ export function ChatPane({
   sessionId,
   recorderCard,
   onGenerateMinutes, onRetryQuestion, onEditQuestion, questionActionsDisabled,
+  onOpenImageGenerationSettings, sessionGeneration,
 }: {
   onRetryQuestion?: (id: string) => void
   onEditQuestion?: (id: string) => void
@@ -56,6 +70,8 @@ export function ChatPane({
   onOpenFile: (relPath: string) => void
   onOpenCodePreview?: (target: CodePreviewTarget) => void
   sessionId?: string
+  sessionGeneration?: string
+  onOpenImageGenerationSettings?: () => void
   onReviewEdit: (snapshotId: string, relPath: string) => void
   onUndoEdit: (snapshotId: string) => void
   resolveFile: (token: string) => string | null
@@ -66,6 +82,18 @@ export function ChatPane({
   onGenerateMinutes?: (mark: RecordingMark) => void
 }) {
   const groups = groupBlocks(blocks)
+  const imageGenerateRunning = useMemo(
+    () => blocks.some((b) => b.kind === 'tool' && isImageGenerateToolRunning(b.tool)),
+    [blocks],
+  )
+  const imagePresentations = useMemo(() => {
+    if (!sessionId) return []
+    return buildGeneratedImagePresentation(blocks, cwd ?? '', {
+      sessionId,
+      sessionEpoch: 0,
+      selectedCopies: new Map(),
+    })
+  }, [blocks, cwd, sessionId])
   // 计划胶囊上的聚合数字：本会话改过的文件数与累计增删行数。
   const fileSet = new Set<string>()
   let planAdds = 0
@@ -83,6 +111,7 @@ export function ChatPane({
   const showBoard = planState === PlanStates.AwaitingApproval
 
   return (
+    <GeneratedImageViewerProvider>
     <>
       {showStageBar && (
         <PlanStageBar
@@ -106,7 +135,7 @@ export function ChatPane({
           />
         </div>
       )}
-      <div className="flex-1 overflow-y-auto bg-surface px-6 pt-3 pb-8" ref={scrollRef} onScroll={onScroll}>
+      <div className="flex-1 overflow-y-auto bg-surface px-6 pt-3 pb-8" data-chat-scroll="" ref={scrollRef} onScroll={onScroll}>
         <div className="mx-auto max-w-[1200px] flex flex-col gap-6">
           {blocks.length === 0 && (
             <div className="mt-[16vh] text-center text-faint">
@@ -133,9 +162,20 @@ export function ChatPane({
             </div>
           )}
           {groups.map((g) =>
-            g.kind === 'exec' ? (
-              <BotRow key={g.id}><ExecutionCard tools={g.tools} harmAllows={harmAllows} oaBlocked={oaBlocked} /></BotRow>
-            ) : g.kind === 'ask' ? (
+            g.kind === 'image' ? (
+              <ImageGenerationGroup
+                key={g.id}
+                group={g}
+                sessionId={sessionId}
+                sessionGeneration={sessionGeneration}
+                cwd={cwd}
+                presentations={imagePresentations}
+              />
+            ) : g.kind === 'exec' ? (() => {
+              const kept = g.tools.filter((tool) => !isMergedRasterOpenPreview(tool, imagePresentations, cwd ?? '', sessionId ?? ''))
+              if (kept.length === 0) return null
+              return <BotRow key={g.id}><ExecutionCard tools={kept} harmAllows={harmAllows} oaBlocked={oaBlocked} /></BotRow>
+            })() : g.kind === 'ask' ? (
               <BotRow key={g.id}><AskCard tool={g.tool} busy={busy} onAnswer={onAnswer} /></BotRow>
             ) : g.kind === 'edits' ? (
               <BotRow key={g.id}><EditedCards edits={g.edits} reverted={revertedEdits} onReview={onReviewEdit} onUndo={onUndoEdit} /></BotRow>
@@ -147,7 +187,7 @@ export function ChatPane({
               <BotRow key={g.id}><AgentTaskGroup tasks={g.tasks} /></BotRow>
             ) : (
               <div key={g.block.id}>
-                <BlockView onRetryQuestion={onRetryQuestion} onEditQuestion={onEditQuestion} questionActionsDisabled={questionActionsDisabled} block={g.block} onOpenFile={onOpenFile} onOpenCodePreview={onOpenCodePreview} resolveFile={resolveFile} onGenerateMinutes={onGenerateMinutes} sessionId={sessionId} />
+                <BlockView onRetryQuestion={onRetryQuestion} onEditQuestion={onEditQuestion} questionActionsDisabled={questionActionsDisabled} block={g.block} onOpenFile={onOpenFile} onOpenCodePreview={onOpenCodePreview} resolveFile={resolveFile} onGenerateMinutes={onGenerateMinutes} sessionId={sessionId} onOpenImageGenerationSettings={onOpenImageGenerationSettings} />
                 {g.block.kind === 'assistant' && (
                   <ReplyArtifacts text={g.block.text} files={files} tabs={tabs} onOpen={onOpenFile} />
                 )}
@@ -155,7 +195,7 @@ export function ChatPane({
             ),
           )}
           {recorderCard && <BotRow>{recorderCard}</BotRow>}
-          {busy && (
+          {busy && !imageGenerateRunning && (
             <BotRow>
               <div className="inline-flex items-center gap-2.5 text-faint py-1">
                 <span className="think-dots"><i /><i /><i /></span>
@@ -178,5 +218,50 @@ export function ChatPane({
         />
       )}
     </>
+    <GeneratedImageViewerHost />
+    </GeneratedImageViewerProvider>
+  )
+}
+
+function ImageGenerationGroup({
+  group, sessionId, sessionGeneration, cwd, presentations,
+}: {
+  group: Extract<Group, { kind: 'image' }>
+  sessionId?: string
+  sessionGeneration?: string
+  cwd?: string
+  presentations: GeneratedImagePresentation[]
+}) {
+  const viewer = useGeneratedImageViewer()
+  const kept = group.tools
+    .map((block, i) => ({ tool: block.tool, sessionId: group.sessionIds[i] || sessionId || '' }))
+    .filter(({ tool }) => !isMergedRasterOpenPreview(tool, presentations, cwd ?? '', sessionId ?? ''))
+  const visible = kept.filter(({ tool }) => shouldShowImageGenerationStage(tool))
+  if (visible.length === 0) return null
+  return (
+    <BotRow>
+      {visible.map(({ tool, sessionId: sid }) => {
+        const result = isImageGenerationResult(tool.data) ? tool.data : null
+        const image = result?.status === 'succeeded' ? result.images?.[0] : undefined
+        return (
+          <GeneratedImagePreview
+            key={tool.toolUseID ?? tool.toolName}
+            tool={tool}
+            sessionId={sid}
+            image={image}
+            onView={() => {
+              if (!image) return
+              viewer.tryOpen({
+                sessionId: sid,
+                sessionGeneration: sessionGeneration ?? '',
+                toolUseId: tool.toolUseID ?? '',
+                image,
+                alt: image.path,
+              }, null)
+            }}
+          />
+        )
+      })}
+    </BotRow>
   )
 }

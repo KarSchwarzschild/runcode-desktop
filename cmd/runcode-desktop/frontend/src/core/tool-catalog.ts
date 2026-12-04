@@ -29,6 +29,7 @@ export const BUILTIN_TOOLS: Record<string, BuiltinTool> = {
   // AskUser 有意不给 verb：它的工具行以原名显示（提问本身由 AskCard 呈现）。
   AskUser: { label: '询问用户', desc: '向用户提问并停下等待回复，用于需要用户决策或缺少关键信息时。' },
   analyze_image: { verb: '识别图片', label: '图片识别', desc: '仅文本模型使用设置中的识图模型分析已授权图片；不改变主模型。' },
+  image_generate: { verb: '生成图片', label: '文生图', desc: '已在设置中选择生图模型的通行证会话中，聊天模型会根据你的提示词判断是否生成图片并保存到工作区(仅桌面版、平台通行证会话)。' },
   open_browser: { verb: '打开浏览器', label: '打开本地网页', desc: '经批准在系统浏览器打开本机的确认页或预览页；不会代你点击或确认(仅桌面版)。' },
   open_preview: { verb: '预览', label: '预览产物', desc: '在桌面预览面板打开工作区文件(仅桌面版)。' },
   ReadOffice: { verb: '读取文档', label: '读取 Office 文档', desc: '把 .docx/.xlsx/.pptx 读成结构化文本(文字、字体、格式、版式)，按页返回，长文档可续读(仅桌面版)。' },

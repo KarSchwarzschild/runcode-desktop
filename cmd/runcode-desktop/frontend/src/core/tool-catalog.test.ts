@@ -45,6 +45,8 @@ describe('toolVerb', () => {
     expect(toolVerb('open_preview')).toBe('预览')
     expect(toolVerb('open_browser')).toBe('打开浏览器')
     expect(toolLabel('open_browser')).toBe('打开本地网页')
+    expect(toolVerb('image_generate')).toBe('生成图片')
+    expect(toolLabel('image_generate')).toBe('文生图')
   })
 
   it('covers the engine MCP built-ins, which carry no mcp__ prefix', () => {

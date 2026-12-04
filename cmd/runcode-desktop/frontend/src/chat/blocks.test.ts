@@ -118,6 +118,17 @@ describe('groupBlocks', () => {
     expect(exec.kind === 'exec' && exec.tools.length).toBe(2)
   })
 
+  it('image_generate 单独成组，不进执行卡', () => {
+    const groups = groupBlocks([
+      toolB('1', 'Read'),
+      { kind: 'tool', id: '2', sessionId: 'S', tool: ev({ toolName: 'image_generate', toolUseID: 'ig' }) },
+      toolB('3', 'Bash'),
+    ])
+    expect(groups.map((g) => g.kind)).toEqual(['exec', 'image', 'exec'])
+    const image = groups[1]
+    expect(image.kind === 'image' && image.sessionIds).toEqual(['S'])
+  })
+
   it('技能加载单独成卡,不被折进相邻的工具组', () => {
     // 一次「加载技能」是对话的转折点(模型自此按那套流程走),压进 grep/read 的
     // 折叠列表里就看不见了。

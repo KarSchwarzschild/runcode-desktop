@@ -156,4 +156,5 @@ func (a *App) onTurnStart(sessionID string) {
 	if e.plans != nil {
 		e.plans.NoteUserTurn()
 	}
+	a.freezeImageGenerationTurn(e)
 }

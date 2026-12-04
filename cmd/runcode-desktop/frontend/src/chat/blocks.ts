@@ -3,6 +3,8 @@
 // unit-tested directly (see chat.test.ts).
 import type { ToolEvent, PlanSnapshot, PlanItem, EditRecord, ResumedBlock } from '@/core/bridge'
 import { isEditRecord } from '@/core/bridge'
+import { IMAGE_GENERATION_TOOL } from '@/core/image-generation'
+import { type AssistantImageGenerationNote } from './image-generation-note'
 import { type RecordingMark } from '@/recorder/minutes'
 
 // AgentNested holds a sub-agent's live activity, shown nested inside its Task card:
@@ -10,8 +12,8 @@ import { type RecordingMark } from '@/recorder/minutes'
 export type AgentNested = { agent: string; text: string; tools: ToolEvent[]; usage?: { inTok: number; outTok: number; durMs?: number } }
 export type Block =
   | { kind: 'user'; id: string; questionId?: string; text: string; ts: string; attachments?: string[] }
-  | { kind: 'assistant'; id: string; text: string; thinking?: string; streaming: boolean; ts: string }
-  | { kind: 'tool'; id: string; tool: ToolEvent; nested?: AgentNested }
+  | { kind: 'assistant'; id: string; text: string; thinking?: string; streaming: boolean; ts: string; imageGenerationNote?: AssistantImageGenerationNote }
+  | { kind: 'tool'; id: string; sessionId?: string; tool: ToolEvent; nested?: AgentNested }
   | { kind: 'error'; id: string; text: string }
   | { kind: 'warning'; id: string; text: string }
   | { kind: 'notice'; id: string; text: string }
@@ -35,7 +37,8 @@ export type ToolBlock = Extract<Block, { kind: 'tool' }>
 
 export type Group =
   | { kind: 'block'; block: Block }
-  | { kind: 'exec'; id: string; tools: ToolEvent[] }
+  | { kind: 'exec'; id: string; tools: ToolEvent[]; sessionIds: string[] }
+  | { kind: 'image'; id: string; tools: ToolBlock[]; sessionIds: string[] }
   | { kind: 'ask'; id: string; tool: ToolEvent }
   | { kind: 'analyze'; id: string; tool: ToolEvent }
   // skill is one "模型加载了某个技能" moment. It leaves the compact tool list
@@ -246,6 +249,18 @@ export function groupBlocks(blocks: Block[]): Group[] {
         out.push({ kind: 'skill', id: b.id, tool: b.tool })
         continue
       }
+      // image_generate 单独成组，结果预览不进执行卡。
+      if (b.tool.toolName === IMAGE_GENERATION_TOOL) {
+        const last = out[out.length - 1]
+        const sid = b.sessionId ?? ''
+        if (last && last.kind === 'image') {
+          last.tools.push(b)
+          last.sessionIds.push(sid)
+        } else {
+          out.push({ kind: 'image', id: b.id, tools: [b], sessionIds: [sid] })
+        }
+        continue
+      }
       // A Task delegation is its own observable card (its sub-agent's live text and
       // nested tool calls), so it never folds into the compact exec list — otherwise
       // its nested activity is dropped. Adjacent Task calls (a parallel fan-out
@@ -263,8 +278,13 @@ export function groupBlocks(blocks: Block[]): Group[] {
         continue
       }
       const last = out[out.length - 1]
-      if (last && last.kind === 'exec') last.tools.push(b.tool)
-      else out.push({ kind: 'exec', id: b.id, tools: [b.tool] })
+      const sid = b.sessionId ?? ''
+      if (last && last.kind === 'exec') {
+        last.tools.push(b.tool)
+        last.sessionIds.push(sid)
+      } else {
+        out.push({ kind: 'exec', id: b.id, tools: [b.tool], sessionIds: [sid] })
+      }
       continue
     }
     out.push({ kind: 'block', block: b })
