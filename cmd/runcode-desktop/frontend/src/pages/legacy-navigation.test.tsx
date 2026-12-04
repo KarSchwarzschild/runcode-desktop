@@ -2,10 +2,8 @@
 
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import type { View } from '@/App'
-import { PersonalizationContentSection } from '@/pages/settings/personalization-content-section'
 import { Sidebar } from '@/shell/sidebar'
 
 let root: Root | null = null
@@ -38,9 +36,9 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-describe('legacy personalization navigation', () => {
-  it('removes the independent page entry without adding a replacement', () => {
-    expectTypeOf<View>().toEqualTypeOf<'chat' | 'settings' | 'plugins' | 'market' | 'permissions'>()
+describe('memory navigation', () => {
+  it('keeps the profile memory entry wired to the memory view', () => {
+    expectTypeOf<View>().toEqualTypeOf<'chat' | 'settings' | 'plugins' | 'market' | 'permissions' | 'memory'>()
     const onNav = vi.fn()
 
     act(() => {
@@ -70,26 +68,9 @@ describe('legacy personalization navigation', () => {
     click(trigger)
 
     const menuItems = profileMenuItems(trigger)
-    expect(menuItems.map((item) => item.textContent?.trim())).toEqual(['权限', '设置'])
+    expect(menuItems.map((item) => item.textContent?.trim())).toEqual(['记忆', '权限', '设置'])
 
-    click(menuItems.find((item) => item.textContent?.trim() === '设置'))
-    expect(onNav).toHaveBeenCalledWith('settings')
-  })
-
-  it('keeps personalization content viewable, editable, and deletable in Settings', () => {
-    const html = renderToStaticMarkup(
-      <PersonalizationContentSection
-        workspace="C:\\workspace"
-        contents={{ global: [], workspace: ['工作区偏好'] }}
-        busy={false}
-        error=""
-        onEdit={async () => {}}
-        onDelete={async () => {}}
-      />,
-    )
-
-    expect(html).toContain('工作区偏好')
-    expect(html).toContain('aria-label="编辑个性化内容：工作区偏好"')
-    expect(html).toContain('aria-label="删除个性化内容：工作区偏好"')
+    click(menuItems.find((item) => item.textContent?.trim() === '记忆'))
+    expect(onNav).toHaveBeenCalledWith('memory')
   })
 })
