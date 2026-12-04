@@ -130,8 +130,34 @@ afterEach(async () => {
   })
   roots = []
   document.body.innerHTML = ''
+  vi.restoreAllMocks()
   vi.clearAllMocks()
 })
+
+function rect(left: number, top: number, width: number, height: number): DOMRect {
+  return {
+    x: left,
+    y: top,
+    left,
+    top,
+    width,
+    height,
+    right: left + width,
+    bottom: top + height,
+    toJSON: () => ({}),
+  }
+}
+
+function mockPickerGeometry(anchorTop: number, panelHeight = 300) {
+  const anchor = rect(340, anchorTop, 160, 32)
+  const panel = rect(280, 0, 220, panelHeight)
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    if (this.getAttribute('aria-haspopup') === 'listbox') return anchor
+    if (this.hasAttribute('data-viewport-popover')) return panel
+    if (this.getAttribute('role') === 'listbox') return panel
+    return rect(0, 0, 0, 0)
+  })
+}
 
 describe('mounted personalization settings', () => {
   it('keeps style controls disabled until settings resolve when content loading fails', async () => {
@@ -162,13 +188,13 @@ describe('mounted personalization settings', () => {
     })
     click(buttonByLabel(view.container, '基础风格和语气，当前默认'))
     const listbox = await waitFor(() => {
-      const element = view.container.querySelector<HTMLElement>('[role="listbox"]')
+      const element = document.body.querySelector<HTMLElement>('[role="listbox"]')
       expect(element).toBeTruthy()
       return element
     })
     expect(document.activeElement).toBe(listbox)
 
-    click(view.container.querySelector('#style-option-professional'))
+    click(document.body.querySelector('#style-option-professional'))
     expect(bridge.saveSettings).toHaveBeenCalledWith({ ...SETTINGS, style: 'professional' })
     expect(buttonByLabel(view.container, '基础风格和语气，当前专业可靠')).toBeTruthy()
 
@@ -187,9 +213,9 @@ describe('mounted personalization settings', () => {
     })
     click(buttonByLabel(view.container, '基础风格和语气，当前默认'))
     await waitFor(() => {
-      expect(view.container.querySelector('#style-option-professional')).toBeTruthy()
+      expect(document.body.querySelector('#style-option-professional')).toBeTruthy()
     })
-    click(view.container.querySelector('#style-option-professional'))
+    click(document.body.querySelector('#style-option-professional'))
 
     await waitFor(() => {
       const trigger = buttonByLabel(view.container, '基础风格和语气，当前默认')
@@ -293,7 +319,7 @@ describe('mounted personalization settings', () => {
     })
     click(buttonByLabel(view.container, '基础风格和语气，当前默认'))
     const listbox = await waitFor(() => {
-      const element = view.container.querySelector<HTMLElement>('[role="listbox"]')
+      const element = document.body.querySelector<HTMLElement>('[role="listbox"]')
       if (!element) throw new Error('listbox missing')
       return element
     })
@@ -304,11 +330,69 @@ describe('mounted personalization settings', () => {
 
     await waitFor(() => {
       expect(listbox.getAttribute('aria-activedescendant')).toBe('style-option-professional')
-      const active = view.container.querySelector('#style-option-professional')
-      const saved = view.container.querySelector('#style-option-default')
+      const active = document.body.querySelector('#style-option-professional')
+      const saved = document.body.querySelector('#style-option-default')
       expect(active?.className).toContain('bg-primary/10')
       expect(saved?.className).not.toContain('bg-primary/10')
       expect(saved?.getAttribute('aria-selected')).toBe('true')
+    })
+  })
+
+  it('portals a top-edge reply-style menu below the trigger and still selects an option', async () => {
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(600)
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1024)
+    mockPickerGeometry(10)
+    const view = mount(<PersonalizationSection workspace="C:\\workspace" />)
+
+    await waitFor(() => {
+      expect(buttonByLabel(view.container, '基础风格和语气，当前默认')?.disabled).toBe(false)
+    })
+    click(buttonByLabel(view.container, '基础风格和语气，当前默认'))
+    const panel = await waitFor(() => {
+      const element = document.body.querySelector<HTMLElement>('[data-viewport-popover]')
+      if (!element) throw new Error('viewport popover missing')
+      return element
+    })
+
+    expect(panel.parentElement).toBe(document.body)
+    expect(panel.className).toContain('fixed')
+    const top = Number.parseFloat(panel.style.top)
+    expect(top).toBeGreaterThanOrEqual(42)
+    expect(top + 300).toBeLessThanOrEqual(600)
+
+    click(document.body.querySelector('#style-option-professional'))
+    await waitFor(() => {
+      expect(bridge.saveSettings).toHaveBeenCalledWith({ ...SETTINGS, style: 'professional' })
+      expect(buttonByLabel(view.container, '基础风格和语气，当前专业可靠')).toBeTruthy()
+    })
+  })
+
+  it('portals a bottom-edge reply-style menu above the trigger and still selects an option', async () => {
+    vi.spyOn(window, 'innerHeight', 'get').mockReturnValue(600)
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1024)
+    mockPickerGeometry(540)
+    const view = mount(<PersonalizationSection workspace="C:\\workspace" />)
+
+    await waitFor(() => {
+      expect(buttonByLabel(view.container, '基础风格和语气，当前默认')?.disabled).toBe(false)
+    })
+    click(buttonByLabel(view.container, '基础风格和语气，当前默认'))
+    const panel = await waitFor(() => {
+      const element = document.body.querySelector<HTMLElement>('[data-viewport-popover]')
+      if (!element) throw new Error('viewport popover missing')
+      return element
+    })
+
+    expect(panel.parentElement).toBe(document.body)
+    expect(panel.className).toContain('fixed')
+    const top = Number.parseFloat(panel.style.top)
+    expect(top).toBeGreaterThanOrEqual(0)
+    expect(top + 300).toBeLessThanOrEqual(540)
+
+    click(document.body.querySelector('#style-option-friendly'))
+    await waitFor(() => {
+      expect(bridge.saveSettings).toHaveBeenCalledWith({ ...SETTINGS, style: 'friendly' })
+      expect(buttonByLabel(view.container, '基础风格和语气，当前亲和友善')).toBeTruthy()
     })
   })
 })

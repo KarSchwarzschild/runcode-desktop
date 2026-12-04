@@ -107,6 +107,8 @@ export function PersonalizationPicker({
         open={open}
         onClose={() => onOpenChange(false)}
         placement={row.menuPlacement}
+        viewportAware
+        anchorRef={triggerRef}
         variant="menu"
         className="min-w-[220px] text-[13px] text-ink"
       >
