@@ -46,33 +46,37 @@ import (
 // 手工表的代价是会忘记改,所以 extractEvents 做**双向**核对:常量多了(漏加表行)报
 // missing,表行多了(常量已删)报 stale。表本身不是真理,与源码对上的表才是。
 var eventPayloads = map[string]string{
-	"EventDirectoryAccessChanged": "DirectoryAccessChanged",
-	"EventPreviewLifecycle":       "PreviewLifecycle",
-	"EventAssistantDelta":         "AssistantDelta",
-	"EventAssistantThinking":      "AssistantDelta",
-	"EventContextUsage":           "ContextUsage",
-	"EventContextCompaction":      "ContextCompaction",
-	"EventHarmAutoAllow":          "HarmAutoAllow",
-	"EventPassportChanged":        "PassportStatus",
-	"EventRecorderLevel":          "RecorderLevel",
-	"EventRecorderState":          "RecorderState",
-	"EventRecorderTranscript":     "RecorderTranscript",
-	"EventRetry":                  "RetryNotice",
-	"EventPermissionRequest":      "PermissionRequest",
-	"EventPlanUpdated":            "PlanRun",
-	"EventSessionRenamed":         "SessionRenamed",
-	"EventSessionStatus":          "SessionInfo",
-	"EventOABlocked":              "OABlocked",
-	"EventSkillInstall":           "SkillInstallProgress",
-	"EventUpdate":                 "UpdateInfo",
-	"EventRuntimes":               "RuntimeInfo",
-	"EventAskpassRequest":         "AskpassRequest",
-	"EventAskpassDone":            "AskpassDone",
-	"EventToolEvent":              "ToolEvent",
-	"EventTurnEnd":                "TurnEnd",
-	"EventTurnQueued":             "TurnQueued",
-	"EventTurnError":              "TurnError",
-	"EventWarning":                "Warning",
+	"EventDirectoryAccessChanged":   "DirectoryAccessChanged",
+	"EventPreviewLifecycle":         "PreviewLifecycle",
+	"EventAssistantDelta":           "AssistantDelta",
+	"EventAssistantThinking":        "AssistantDelta",
+	"EventContextUsage":             "ContextUsage",
+	"EventContextCompaction":        "ContextCompaction",
+	"EventHarmAutoAllow":            "HarmAutoAllow",
+	"EventPassportChanged":          "PassportStatus",
+	"EventRecorderLevel":            "RecorderLevel",
+	"EventRecorderState":            "RecorderState",
+	"EventRecorderTranscript":       "RecorderTranscript",
+	"EventRetry":                    "RetryNotice",
+	"EventPermissionRequest":        "PermissionRequest",
+	"EventPlanUpdated":              "PlanRun",
+	"EventSessionRenamed":           "SessionRenamed",
+	"EventSessionStatus":            "SessionInfo",
+	"EventOABlocked":                "OABlocked",
+	"EventSkillInstall":             "SkillInstallProgress",
+	"EventUpdate":                   "UpdateInfo",
+	"EventRuntimes":                 "RuntimeInfo",
+	"EventAskpassRequest":           "AskpassRequest",
+	"EventAskpassDone":              "AskpassDone",
+	"EventToolEvent":                "ToolEvent",
+	"EventTurnEnd":                  "TurnEnd",
+	"EventTurnQueued":               "TurnQueued",
+	"EventTurnError":                "TurnError",
+	"EventWarning":                  "Warning",
+	"EventAutomationTaskChanged":    "AutomationTaskChanged",
+	"EventAutomationRunChanged":     "AutomationRunChanged",
+	"EventAutomationServiceChanged": "AutomationServiceChanged",
+	"EventAutomationContextChanged": "AutomationContextChanged",
 }
 
 // excludedMethods are App methods that are shell wiring, not wire commands.
@@ -90,6 +94,7 @@ var excludedMethods = map[string]bool{
 	"SetDialoger":         true, // installs the native file-dialog provider; called by the Wails shell, never the frontend
 	"SetQuitter":          true, // installs the app-quit provider (版本更新装完要退出); called by the Wails shell, never the frontend
 	"SetWindowController": true, // installs the native close/exit host; never a frontend command
+	"AutomationRunner":    true, // in-process scheduler adapter; not a frontend command
 	"Shutdown":            true, // once-per-run teardown; called by the Wails shell from OnShutdown, never the frontend
 	"Startup":             true, // once-per-run background work; called by the Wails shell from OnStartup, never the frontend
 }

@@ -9,6 +9,10 @@
 // the Wails runtime directly, and runtime access stays here + in the generated
 // events module.
 
+import { Events as RuntimeEvents } from '@wailsio/runtime'
+import { onEnvelope as onCoreEnvelope, type EventMap } from './protocol/events'
+import type { AutomationEventSource, Envelope as WireEnvelope } from './protocol/types'
+
 // ---- wire types (generated single source of truth) ----------------------------
 export type {
  ArtifactReference, DirectoryAccessRequest, DirectoryAccessGrant, DirectoryAccessView,
@@ -103,10 +107,49 @@ export type { Error as ProtocolError } from './protocol/types'
 export { Events, ToolEventTypes, Decisions, ErrCodes, PlanStages, PlanStates, SkillInstallStages, UpdateStages, RuntimePackIds, RuntimeStages, ProtocolVersion } from './protocol/types'
 
 export type { PassportTenant } from './protocol/types'
+export type {
+  AutomationBindingSummary,
+  AutomationContext,
+  AutomationContextChanged,
+  AutomationConversationResult,
+  AutomationDefaults,
+  AutomationEventSource,
+  AutomationModelSummary,
+  AutomationOrigin,
+  AutomationRun,
+  AutomationRunChanged,
+  AutomationRunPage,
+  AutomationRunResult,
+  AutomationSchedule,
+  AutomationServiceChanged,
+  AutomationSessionResult,
+  AutomationTask,
+  AutomationTaskChanged,
+  AutomationTaskDraft,
+  AutomationTaskPage,
+  AutomationTaskResult,
+} from './protocol/types'
 
 // ---- events (generated; unwraps the Envelope exactly like the old helpers) ----
-export { onEvent, onEnvelope } from './protocol/events'
+export { onEvent } from './protocol/events'
 export type { EventMap } from './protocol/events'
+
+// Desktop envelopes carry the automation lease source beside the engine envelope.
+// The field is absent for ordinary turns.
+export type DesktopEnvelope<P> = WireEnvelope<P> & {
+  automationSource?: AutomationEventSource
+}
+
+export function onEnvelope<K extends keyof EventMap>(
+  event: K,
+  handler: (data: DesktopEnvelope<EventMap[K]>) => void,
+): () => void {
+  return onCoreEnvelope(event, (data) => handler(data as DesktopEnvelope<EventMap[K]>))
+}
+
+export function onAutomationOpenManager(handler: () => void): () => void {
+  return RuntimeEvents.On('automation:open_manager', () => handler())
+}
 
 // ---- commands (generated; same lowerCamel names the old helpers used) ---------
 export {
@@ -153,6 +196,17 @@ export {
   closeMainWindow,
   requestAppExit,
   getWindowCapabilities,
+  getAutomationDefaults,
+  listAutomationTasks,
+  listAutomationRuns,
+  listSessionAutomationRuns,
+  getAutomationConversation,
+  createAutomationTask,
+  updateAutomationTask,
+  setAutomationTaskPaused,
+  runAutomationTaskNow,
+  deleteAutomationTask,
+  openAutomationSession,
   openExternal,
   passportCancelLogin,
   passportLogin,

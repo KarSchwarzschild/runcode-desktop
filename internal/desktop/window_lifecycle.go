@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -73,6 +74,9 @@ type WindowLifecycle struct {
 	opts       WindowLifecycleOptions
 	confirming bool
 	quitting   bool
+	// pending reports unfinished background work. The lifecycle does not know
+	// which feature produced the count.
+	pending func(context.Context) (int, error)
 }
 
 // NewWindowLifecycle builds the platform-neutral close and exit controller.
@@ -86,7 +90,7 @@ func NewWindowLifecycle(opts WindowLifecycleOptions) *WindowLifecycle {
 // NewAppWindowLifecycle wires the native host to one desktop App. PrepareExit
 // and Quit are the only process-cleanup seams; admission hold stays a no-op.
 func NewAppWindowLifecycle(app *App, host WindowHostOptions) *WindowLifecycle {
-	return NewWindowLifecycle(WindowLifecycleOptions{
+	life := NewWindowLifecycle(WindowLifecycleOptions{
 		BackgroundSupported: host.BackgroundSupported,
 		Hide:                host.Hide,
 		UnMinimise:          host.UnMinimise,
@@ -104,6 +108,36 @@ func NewAppWindowLifecycle(app *App, host WindowHostOptions) *WindowLifecycle {
 		ForceQuit:   host.ForceQuit,
 		ReportError: host.ReportError,
 	})
+	if app != nil {
+		life.SetPendingCount(app.automationPendingCount)
+	}
+	return life
+}
+
+// SetPendingCount installs the unfinished-work count used by the tray menu.
+// A nil provider makes PendingCount fail closed.
+func (l *WindowLifecycle) SetPendingCount(fn func(context.Context) (int, error)) {
+	if l == nil {
+		return
+	}
+	l.mu.Lock()
+	l.pending = fn
+	l.mu.Unlock()
+}
+
+// PendingCount is used by the tray menu. Only a positive count shows
+// "查看待处理任务".
+func (l *WindowLifecycle) PendingCount(ctx context.Context) (int, error) {
+	if l == nil {
+		return 0, errors.New("无法查询后台任务状态")
+	}
+	l.mu.Lock()
+	fn := l.pending
+	l.mu.Unlock()
+	if fn == nil {
+		return 0, errors.New("无法查询后台任务状态")
+	}
+	return fn(ctx)
 }
 
 // BackgroundSupported reports whether closing may hide instead of exit.

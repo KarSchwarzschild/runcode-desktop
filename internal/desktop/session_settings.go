@@ -24,6 +24,9 @@ import (
 
 // SetPermissionMode switches the permission mode at runtime.
 func (a *App) SetPermissionMode(sessionID, mode string) error {
+	if err := a.rejectIfAutomationLeased(sessionID); err != nil {
+		return wireError(err)
+	}
 	id, err := a.sessionIDOf(sessionID)
 	if err != nil {
 		return wireError(err)
@@ -88,6 +91,11 @@ func (a *App) SaveSettings(req SaveSettingsRequest) (SessionInfo, error) {
 	if targetID == "" {
 		return SessionInfo{}, nil
 	}
+	// 正在跑的自动化会话保持它启动时的权限。设置页的保存仍然落盘，
+	// 只是不把这次改动套到那条会话上。
+	if a.sessionLeased(targetID) {
+		return a.Status(targetID)
+	}
 	if err := a.SetPermissionMode(targetID, req.PermissionMode); err != nil {
 		return SessionInfo{}, &engineprotocol.Error{
 			Code:    wireprotocol.ErrCodeSettingsApplyFailed,
@@ -102,6 +110,9 @@ func (a *App) SetModel(sessionID, model string) error {
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return wireError(errors.New("模型为空"))
+	}
+	if err := a.rejectIfAutomationLeased(sessionID); err != nil {
+		return wireError(err)
 	}
 	a.startMu.Lock()
 	e, err := a.entryOf(sessionID)
@@ -141,6 +152,9 @@ func (a *App) SwitchModel(sessionID, kind, name string) (SessionInfo, error) {
 	debugLog("SwitchModel kind=%q name=%q", kind, name)
 	if name == "" {
 		return SessionInfo{}, wireError(errors.New("模型为空"))
+	}
+	if err := a.rejectIfAutomationLeased(sessionID); err != nil {
+		return SessionInfo{}, wireError(err)
 	}
 	a.startMu.Lock()
 	defer a.startMu.Unlock()
@@ -387,6 +401,9 @@ func (a *App) adoptRebuiltSession(id string, directoryGrants []permissions.Direc
 // SetPlanMode toggles plan mode on the active session and returns the updated
 // status so the UI reflects it.
 func (a *App) SetPlanMode(sessionID string, on bool) (SessionInfo, error) {
+	if err := a.rejectIfAutomationLeased(sessionID); err != nil {
+		return SessionInfo{}, wireError(err)
+	}
 	id, err := a.sessionIDOf(sessionID)
 	if err != nil {
 		return SessionInfo{}, wireError(err)
@@ -424,6 +441,9 @@ func (a *App) SetReasoningScenario(sessionID, scenario string) (SessionInfo, err
 // (off/low/medium/high) at runtime and returns the updated status. This is the
 // knob that makes a reasoning model emit the reasoning content shown in the UI.
 func (a *App) SetThinkingEffort(sessionID, effort string) (SessionInfo, error) {
+	if err := a.rejectIfAutomationLeased(sessionID); err != nil {
+		return SessionInfo{}, wireError(err)
+	}
 	id, err := a.sessionIDOf(sessionID)
 	if err != nil {
 		return SessionInfo{}, wireError(err)

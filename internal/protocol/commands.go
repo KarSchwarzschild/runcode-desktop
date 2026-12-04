@@ -163,6 +163,20 @@ var CommandKinds = map[string]hostproto.CommandKind{
 	"GetLocalUsageTenants": hostproto.CommandQuery,
 	"ResetLocalUsageStore": hostproto.CommandTrigger,
 
+	// 自动化任务。查询可重试；暂停是幂等目标态；创建靠 clientRequestId 去重，
+	// 但仍是一次会落库的变更。
+	"GetAutomationDefaults":     hostproto.CommandQuery,
+	"ListAutomationTasks":       hostproto.CommandQuery,
+	"ListAutomationRuns":        hostproto.CommandQuery,
+	"ListSessionAutomationRuns": hostproto.CommandQuery,
+	"GetAutomationConversation": hostproto.CommandQuery,
+	"CreateAutomationTask":      hostproto.CommandTrigger,
+	"UpdateAutomationTask":      hostproto.CommandTrigger,
+	"SetAutomationTaskPaused":   hostproto.CommandIdempotentSet,
+	"RunAutomationTaskNow":      hostproto.CommandTrigger,
+	"DeleteAutomationTask":      hostproto.CommandTrigger,
+	"OpenAutomationSession":     hostproto.CommandTrigger,
+
 	// 窗口关闭与退出。支持后台的宿主可以只藏主窗；退出始终先确认。
 	"CloseMainWindow":       hostproto.CommandTrigger,
 	"RequestAppExit":        hostproto.CommandTrigger,
