@@ -10,32 +10,20 @@ import { isComposingKey } from '@/ui/keys'
 
 const CONTENT_LIST_MAX_H = 'max-h-[92px]'
 
-export function commitPersonalizationEntry(entries: string[], index: number, next: string): string[] {
-  const copy = entries.slice()
-  const trimmed = next.trim()
-  if (!trimmed) copy.splice(index, 1)
-  else copy[index] = trimmed
-  return copy
-}
-
-export function deletePersonalizationEntry(entries: string[], index: number): string[] {
-  const copy = entries.slice()
-  copy.splice(index, 1)
-  return copy
-}
-
 export function PersonalizationContentSection({
   workspace,
   contents,
   busy,
   error,
-  onPersist,
+  onEdit,
+  onDelete,
 }: {
   workspace: string
   contents: PersonalizationContents
   busy: boolean
   error: string
-  onPersist: (scope: MemoryScope, entries: string[]) => void | Promise<void>
+  onEdit: (scope: MemoryScope, index: number, next: string) => void | Promise<void>
+  onDelete: (scope: MemoryScope, index: number) => void | Promise<void>
 }) {
   const hasWorkspace = workspace.trim() !== ''
 
@@ -48,7 +36,8 @@ export function PersonalizationContentSection({
         scope={PersonalizationContentScopes.Global}
         entries={contents.global}
         busy={busy}
-        onPersist={onPersist}
+        onEdit={onEdit}
+        onDelete={onDelete}
       />
       <ContentGroup
         title="当前工作区个性化"
@@ -57,7 +46,8 @@ export function PersonalizationContentSection({
         entries={contents.workspace}
         busy={busy || !hasWorkspace}
         emptyHint={hasWorkspace ? undefined : '启动一个会话后可编辑当前工作区个性化内容。'}
-        onPersist={onPersist}
+        onEdit={onEdit}
+        onDelete={onDelete}
       />
       <div className="text-[12px] text-faint">
         这些内容会用于后续对话，也可在此编辑或删除。超过 3 条时在列表内滚动查看。
@@ -74,7 +64,8 @@ function ContentGroup({
   entries,
   busy,
   emptyHint,
-  onPersist,
+  onEdit,
+  onDelete,
 }: {
   title: string
   note: string
@@ -82,7 +73,8 @@ function ContentGroup({
   entries: string[]
   busy: boolean
   emptyHint?: string
-  onPersist: (scope: MemoryScope, entries: string[]) => void | Promise<void>
+  onEdit: (scope: MemoryScope, index: number, next: string) => void | Promise<void>
+  onDelete: (scope: MemoryScope, index: number) => void | Promise<void>
 }) {
   return (
     <div>
@@ -106,10 +98,10 @@ function ContentGroup({
               text={text}
               disabled={busy}
               onCommit={(next) => {
-                void onPersist(scope, commitPersonalizationEntry(entries, index, next))
+                void onEdit(scope, index, next)
               }}
               onDelete={() => {
-                void onPersist(scope, deletePersonalizationEntry(entries, index))
+                void onDelete(scope, index)
               }}
             />
           ))}
@@ -179,7 +171,8 @@ function ContentRow({
       )}
       <button
         type="button"
-        className="flex-none text-faint hover:text-ink p-1 rounded-md disabled:opacity-40 outline-none focus:outline-none"
+        className="flex-none text-faint hover:text-ink p-1 rounded-md disabled:opacity-40 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        aria-label={`编辑个性化内容：${text}`}
         title={editing ? '完成编辑' : '编辑这条个性化内容'}
         disabled={disabled}
         onMouseDown={(e) => {
@@ -195,7 +188,8 @@ function ContentRow({
       </button>
       <button
         type="button"
-        className="flex-none text-faint hover:text-red p-1 rounded-md disabled:opacity-40 outline-none focus:outline-none"
+        className="flex-none text-faint hover:text-red p-1 rounded-md disabled:opacity-40 outline-none focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+        aria-label={`删除个性化内容：${text}`}
         title="删除这条个性化内容"
         disabled={disabled}
         onClick={onDelete}

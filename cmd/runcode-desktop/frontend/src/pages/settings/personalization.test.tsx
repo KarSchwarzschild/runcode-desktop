@@ -1,15 +1,17 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
-  PersonalizationSection,
+  commitPersonalizationEntry,
   persistPersonalizationSelection,
   updatePersonalizationSettings,
-} from './personalization'
+} from './personalization-controller'
+import { PersonalizationSection } from './personalization'
+import { PersonalizationContentSection } from './personalization-content-section'
 import {
-  PersonalizationContentSection,
-  commitPersonalizationEntry,
-} from './personalization-content-section'
-import { PersonalizationPicker } from './personalization-picker'
+  focusPickerListbox,
+  pickerKeyAction,
+  PersonalizationPicker,
+} from './personalization-picker'
 import { PERSONALIZATION_ROWS } from './personalization-options'
 
 describe('personalization settings section', () => {
@@ -54,6 +56,45 @@ describe('personalization settings section', () => {
         expect(html).toContain(option.description)
       })
     })
+  })
+
+  it('gives the picker a row-specific name and connects its save error to the affected control', () => {
+    const html = renderToStaticMarkup(
+      <PersonalizationPicker
+        row={PERSONALIZATION_ROWS[0]}
+        value="default"
+        open
+        onOpenChange={() => {}}
+        onSelect={() => {}}
+        error="保存失败"
+      />,
+    )
+
+    expect(html).toContain('aria-label="基础风格和语气，当前默认"')
+    expect(html).toContain('aria-controls=')
+    expect(html).toContain('aria-activedescendant="style-option-default"')
+    expect(html).toContain('role="listbox"')
+    expect(html).toContain('tabindex="-1"')
+    expect(html).toContain('aria-invalid="true"')
+    expect(html).toContain('id="style-option-default"')
+    const describedBy = html.match(/aria-describedby="([^"]+)"/)?.[1]
+    expect(describedBy).toBeTruthy()
+    expect(html).toContain(`id="${describedBy}"`)
+  })
+
+  it('maps listbox arrow, Home, End, and Escape keys to accessibility actions', () => {
+    expect(pickerKeyAction('ArrowDown', 0, 3)).toEqual({ type: 'move', index: 1 })
+    expect(pickerKeyAction('ArrowDown', 2, 3)).toEqual({ type: 'move', index: 0 })
+    expect(pickerKeyAction('ArrowUp', 0, 3)).toEqual({ type: 'move', index: 2 })
+    expect(pickerKeyAction('Home', 2, 3)).toEqual({ type: 'move', index: 0 })
+    expect(pickerKeyAction('End', 0, 3)).toEqual({ type: 'move', index: 2 })
+    expect(pickerKeyAction('Escape', 1, 3)).toEqual({ type: 'close' })
+  })
+
+  it('can transfer focus into the listbox when the picker opens', () => {
+    const focus = vi.fn()
+    focusPickerListbox({ focus })
+    expect(focus).toHaveBeenCalledOnce()
   })
 
   it('updates only the chosen reply-style field without mutating the previous settings', () => {
@@ -126,13 +167,17 @@ describe('personalization settings section', () => {
         contents={{ global: [], workspace: ['工作区偏好'] }}
         busy={false}
         error=""
-        onPersist={async () => {}}
+        onEdit={async () => {}}
+        onDelete={async () => {}}
       />,
     )
 
     expect(html).toContain('工作区偏好')
+    expect(html).toContain('aria-label="编辑个性化内容：工作区偏好"')
+    expect(html).toContain('aria-label="删除个性化内容：工作区偏好"')
     expect(html.match(/title="编辑这条个性化内容"/g)).toHaveLength(1)
     expect(html.match(/title="删除这条个性化内容"/g)).toHaveLength(1)
+    expect(html.match(/focus-visible:ring-2 focus-visible:ring-primary\/40/g)).toHaveLength(2)
     expect(html).toContain('这些内容会用于后续对话，也可在此编辑或删除。超过 3 条时在列表内滚动查看。')
   })
 })
