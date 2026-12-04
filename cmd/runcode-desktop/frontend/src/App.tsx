@@ -40,11 +40,10 @@ import { show as showRecorderWindow } from '@/recorder/window-api'
 import { PluginsPage } from '@/pages/plugins'
 import { MarketPage } from '@/pages/market'
 import { PermissionsPage } from '@/pages/permissions'
-import { MemoryPage } from '@/pages/memory'
 import { SettingsPage } from '@/pages/settings'
 import { StartForm } from '@/pages/start'
 
-export type View = 'chat' | 'settings' | 'plugins' | 'market' | 'permissions' | 'memory'
+export type View = 'chat' | 'settings' | 'plugins' | 'market' | 'permissions'
 
 export default function App() {
   const [view, setView] = useState<View>('chat')
@@ -318,8 +317,6 @@ export default function App() {
             <MarketPage />
           ) : view === 'permissions' ? (
             <PermissionsPage sessionID={focusedId} directoryAccess={directoryAccess} mode={session.info?.permissionMode} onPickMode={session.pickMode} />
-          ) : view === 'memory' ? (
-            <MemoryPage />
           ) : (
             <>
               <ArtifactActionsContext.Provider value={preview.actions}><ChatPane
