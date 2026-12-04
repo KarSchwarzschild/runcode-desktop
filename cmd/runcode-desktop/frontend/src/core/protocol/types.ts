@@ -599,12 +599,12 @@ export interface PermissionRequest {
 
 // Mirrors protocol.PersonalizationSettings. PersonalizationSettings controls reply style and formatting preferences.
 export interface PersonalizationSettings {
-  style: string;
-  friendliness: string;
-  enthusiasm: string;
-  emoji: string;
-  visualization: string;
-  headingsLists: string;
+  style: PersonalizationStyle;
+  friendliness: PersonalizationLevel;
+  enthusiasm: PersonalizationLevel;
+  emoji: PersonalizationLevel;
+  visualization: PersonalizationLevel;
+  headingsLists: PersonalizationLevel;
 }
 
 // Mirrors protocol.PlanApproveRequest. PlanApproveRequest 是用户点"确认执行"时提交的东西：编辑后的最终清单，加上执行阶段 要切换到的权限模式（沿用原先那张三选一卡片的语义：交互 / 智能）。

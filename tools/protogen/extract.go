@@ -130,6 +130,14 @@ var fieldTypeOverrides = map[string]map[string]string{
 	// 却忘了画它就是编译错误，而不是一片安静的空白。
 	"RuntimePack": {"id": "RuntimePackId", "stage": "RuntimeStage"},
 	"SaveMemoryRequest": {"scope": "MemoryScope"},
+	"PersonalizationSettings": {
+		"style":         "PersonalizationStyle",
+		"friendliness":  "PersonalizationLevel",
+		"enthusiasm":    "PersonalizationLevel",
+		"emoji":         "PersonalizationLevel",
+		"visualization": "PersonalizationLevel",
+		"headingsLists": "PersonalizationLevel",
+	},
 }
 
 // constGroupSpec describes one Go constant-prefix group emitted as a TS const
