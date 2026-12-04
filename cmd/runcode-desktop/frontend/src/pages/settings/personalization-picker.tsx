@@ -119,10 +119,11 @@ export function PersonalizationPicker({
           aria-describedby={error ? errorId : undefined}
           tabIndex={-1}
           onKeyDown={handleListboxKeyDown}
-          className="outline-none"
+          className="outline-none rounded-btn focus:ring-2 focus:ring-primary/40 focus:ring-inset"
         >
-          {row.options.map((option) => {
+          {row.options.map((option, index) => {
             const selected = option.value === value
+            const active = index === activeIndex
             return (
               <button
                 key={option.value}
@@ -131,7 +132,11 @@ export function PersonalizationPicker({
                 role="option"
                 aria-selected={selected}
                 tabIndex={-1}
-                className="w-full text-left px-3.5 py-2 hover:bg-surface2"
+                className={`w-full text-left px-3.5 py-2 ${
+                  active
+                    ? 'bg-primary/10 ring-1 ring-inset ring-primary/40'
+                    : 'hover:bg-surface2'
+                }`}
                 onClick={() => choose(option)}
               >
                 <span className="flex items-center justify-between gap-3">
