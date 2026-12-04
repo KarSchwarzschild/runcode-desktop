@@ -29,6 +29,9 @@ func (a *App) PrepareMailSend(req protocol.PrepareMailSendRequest) (protocol.Pre
 	if d.Revision != req.ExpectedRevision {
 		return protocol.PrepareMailSendResult{}, wireError(fmt.Errorf("%w: 草稿已被其它位置更新，请刷新后重试", mail.ErrConflict))
 	}
+	if !draftStatusCanPrepare(d.Status) {
+		return protocol.PrepareMailSendResult{}, wireError(fmt.Errorf("%w: 草稿已进入投递，不能再次确认", mail.ErrConflict))
+	}
 	if err := mailLiveGate(a, d); err != nil {
 		return protocol.PrepareMailSendResult{}, wireError(err)
 	}
@@ -108,9 +111,10 @@ func (a *App) ConfirmMailSend(req protocol.ConfirmMailSendRequest) (protocol.Con
 	}
 	d.Status = status
 	d.UpdatedAtUTC = now
-	if _, err := st.SaveDraft(ctx, d, d.Revision); err != nil && !errors.Is(err, mail.ErrConflict) {
-		// 投递意图已落库；草稿状态更新失败不回滚确认，返回事实。
-		return protocol.ConfirmMailSendResult{}, wireError(err)
+	// 投递意图和令牌已经提交。草稿状态写失败也把这次确认的结果交回去，
+	// 避免界面当成失败再开一次确认。修订冲突时改用只写状态，关掉第二条确认路径。
+	if err := writeDraftDeliveryStatus(ctx, st, d, status, now); err != nil {
+		debugLog("mail: draft status after confirm: %v", err)
 	}
 
 	result := protocol.ConfirmMailSendResult{
@@ -129,6 +133,34 @@ func (a *App) ConfirmMailSend(req protocol.ConfirmMailSendRequest) (protocol.Con
 	}
 	a.wakeMailDispatcher()
 	return result, nil
+}
+
+// saveDraftAfterConfirm 是确认后的草稿 CAS 写。测试可换成一次冲突或失败，不改库实现。
+var saveDraftAfterConfirm = func(ctx context.Context, st *mail.Store, d mail.Draft) (mail.Draft, error) {
+	return st.SaveDraft(ctx, d, d.Revision)
+}
+
+func draftStatusCanPrepare(status string) bool {
+	switch status {
+	case mail.StatusDraft, mail.StatusFailed, mail.StatusCancelled, mail.StatusMissed, mail.StatusScheduled:
+		return true
+	default:
+		return false
+	}
+}
+
+// writeDraftDeliveryStatus 在投递意图提交之后更新草稿状态。
+// CAS 冲突时只改状态，避免修订已被别人写过的草稿仍停在可再次确认的 draft。
+// 其它写失败原样返回，由调用方记日志并仍把已提交的投递结果交给用户。
+func writeDraftDeliveryStatus(ctx context.Context, st *mail.Store, d mail.Draft, status string, now time.Time) error {
+	d.Status = status
+	d.UpdatedAtUTC = now
+	if _, err := saveDraftAfterConfirm(ctx, st, d); err == nil {
+		return nil
+	} else if !errors.Is(err, mail.ErrConflict) {
+		return err
+	}
+	return st.SetDraftStatus(ctx, d.ID, d.OwnerScope, status, now)
 }
 
 // deliverItemsSync 在确认线程内认领并投递（与自测信同一 SMTP 预算）；挡住 dispatcher 以免双投。

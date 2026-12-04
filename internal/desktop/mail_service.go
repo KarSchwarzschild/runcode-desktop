@@ -12,12 +12,19 @@ import (
 
 // mailCtl 是邮件库可用性与独立派发器（与 automation.autoCtl 分离）。
 type mailCtl struct {
-	mu        sync.Mutex
-	available bool
-	reason    string
-	dispatch  *mail.Dispatcher
-	store     *mail.Store
+	mu           sync.Mutex
+	available    bool
+	reason       string
+	dispatch     *mail.Dispatcher
+	store        *mail.Store
+	smtpInFlight int
+	// smtpIdle 在有发送进行时存在；降到 0 时关闭，用来叫醒退出等待。
+	smtpIdle chan struct{}
 }
+
+// mailShutdownJoinReserve 留给 stopMail 取消派发循环并等它退出，再关 SQLite。
+// 退出总预算就是 ExitTimeout；把这段时间全部睡掉的话，join 会赶在 deadline 之后。
+const mailShutdownJoinReserve = 2 * time.Second
 
 func (a *App) initMail() {
 	if a == nil {
@@ -142,29 +149,96 @@ func (a *App) mailExitSummary(ctx context.Context) (MailExitSummary, error) {
 }
 
 func (a *App) prepareMailShutdown(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	d := a.mailDispatcher()
 	if d == nil {
 		return nil
 	}
+	// 先停新认领。已经在发的那一封仍会跑完；队列里还没认领的留到下次启动。
 	_ = d.HoldAdmission("shutdown")
-	// 有界等待当前 SMTP。50ms 盖不住一封正在发的信；上限与自测/同步发送同一预算，
-	// 调用方的 ctx 更短时提前返回。
-	wait := mailTestSendBudget
-	if deadline, ok := ctx.Deadline(); ok {
-		if remain := time.Until(deadline); remain < wait {
-			wait = remain
-		}
-	}
-	if wait < 0 {
-		wait = 0
-	}
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return ctx.Err()
-	case <-timer.C:
+	if a.mailSMTPInFlight() == 0 {
 		return nil
+	}
+	waitCtx, cancel := mailShutdownWaitContext(ctx)
+	defer cancel()
+	if err := a.waitMailSMTPIdle(waitCtx); err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return nil
+}
+
+// mailShutdownWaitContext 在退出截止时间之前留出 join 余量。没有截止时间时一直等到当前这封发完。
+func mailShutdownWaitContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return context.WithCancel(ctx)
+	}
+	if remain := time.Until(deadline); remain <= mailShutdownJoinReserve {
+		expired, cancel := context.WithCancel(ctx)
+		cancel()
+		return expired, func() {}
+	}
+	return context.WithDeadline(ctx, deadline.Add(-mailShutdownJoinReserve))
+}
+
+func (a *App) beginMailSMTP() {
+	if a == nil {
+		return
+	}
+	a.mailCtl.mu.Lock()
+	defer a.mailCtl.mu.Unlock()
+	if a.mailCtl.smtpInFlight == 0 {
+		a.mailCtl.smtpIdle = make(chan struct{})
+	}
+	a.mailCtl.smtpInFlight++
+}
+
+func (a *App) endMailSMTP() {
+	if a == nil {
+		return
+	}
+	a.mailCtl.mu.Lock()
+	defer a.mailCtl.mu.Unlock()
+	if a.mailCtl.smtpInFlight > 0 {
+		a.mailCtl.smtpInFlight--
+	}
+	if a.mailCtl.smtpInFlight == 0 && a.mailCtl.smtpIdle != nil {
+		close(a.mailCtl.smtpIdle)
+		a.mailCtl.smtpIdle = nil
+	}
+}
+
+func (a *App) mailSMTPInFlight() int {
+	if a == nil {
+		return 0
+	}
+	a.mailCtl.mu.Lock()
+	defer a.mailCtl.mu.Unlock()
+	return a.mailCtl.smtpInFlight
+}
+
+func (a *App) waitMailSMTPIdle(ctx context.Context) error {
+	if a == nil {
+		return nil
+	}
+	for {
+		a.mailCtl.mu.Lock()
+		n := a.mailCtl.smtpInFlight
+		idle := a.mailCtl.smtpIdle
+		a.mailCtl.mu.Unlock()
+		if n == 0 {
+			return nil
+		}
+		if idle == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-idle:
+		}
 	}
 }
 
@@ -231,6 +305,8 @@ func (a *App) mailDeliver(ctx context.Context, item mail.SubmissionItem, snap ma
 	if port == 0 {
 		port = mailSMTPPort
 	}
+	a.beginMailSMTP()
+	defer a.endMailSMTP()
 	res, sendErr := mailSMTP.SendMessage(ctx, host, port, cfg.Address, password, msg)
 	a.recordMailAttempts(ctx, item, res)
 	status = res.Status

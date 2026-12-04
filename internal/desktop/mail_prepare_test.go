@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/wt68/runcode/internal/mail"
+	"github.com/wt68/runcode/internal/protocol"
 )
 
 func TestIndividualRecipientFailureIsNotOverallSuccess(t *testing.T) {
@@ -96,6 +98,130 @@ func TestSMTPSuccessPersistFailureIsRecoverable(t *testing.T) {
 	if stored == mail.StatusSending || stored == mail.StatusAccepted {
 		t.Fatalf("status = %s", stored)
 	}
+}
+
+func TestConfirmReturnsResultWhenDraftWriteConflicts(t *testing.T) {
+	app, st := newMailConfirmApp(t)
+	_, conf := seedConfirmableDraft(t, st, "draft-conflict")
+	prev := saveDraftAfterConfirm
+	prevSMTP := mailSMTP
+	prevUnprotect := mailUnprotectSecret
+	t.Cleanup(func() {
+		saveDraftAfterConfirm = prev
+		mailSMTP = prevSMTP
+		mailUnprotectSecret = prevUnprotect
+	})
+	saveDraftAfterConfirm = func(context.Context, *mail.Store, mail.Draft) (mail.Draft, error) {
+		return mail.Draft{}, mail.ErrConflict
+	}
+	// 投递成功才会停在不可再确认的状态。密码解不开会先失败，草稿被记成 failed，重试路径仍开着。
+	mailUnprotectSecret = func(string) (string, bool) { return "secret", true }
+	mailSMTP = acceptMailSMTP{realMailSMTP{}}
+
+	res, err := app.ConfirmMailSend(protocol.ConfirmMailSendRequest{ConfirmationID: conf.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.SubmissionID == "" {
+		t.Fatal("missing submission after draft conflict")
+	}
+	got, err := st.GetDraft(context.Background(), "draft-conflict", mailOwners())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != mail.StatusAccepted {
+		t.Fatalf("draft status = %s, want accepted", got.Status)
+	}
+	_, err = app.PrepareMailSend(protocol.PrepareMailSendRequest{DraftID: got.ID, ExpectedRevision: got.Revision})
+	if err == nil || !strings.Contains(err.Error(), "不能再次确认") {
+		t.Fatalf("second prepare = %v", err)
+	}
+}
+
+func TestConfirmReturnsResultWhenDraftWriteFails(t *testing.T) {
+	app, st := newMailConfirmApp(t)
+	_, conf := seedConfirmableDraft(t, st, "draft-disk")
+	prev := saveDraftAfterConfirm
+	t.Cleanup(func() { saveDraftAfterConfirm = prev })
+	saveDraftAfterConfirm = func(context.Context, *mail.Store, mail.Draft) (mail.Draft, error) {
+		return mail.Draft{}, errors.New("disk full")
+	}
+
+	res, err := app.ConfirmMailSend(protocol.ConfirmMailSendRequest{ConfirmationID: conf.ID})
+	if err != nil {
+		t.Fatalf("confirm returned the draft write error: %v", err)
+	}
+	if res.SubmissionID == "" {
+		t.Fatal("missing submission after draft write failure")
+	}
+}
+
+type acceptMailSMTP struct{ realMailSMTP }
+
+func (acceptMailSMTP) SendMessage(context.Context, string, int, string, string, mail.OutboundMessage) (mailDeliveryResult, error) {
+	return mailDeliveryResult{Status: mail.StatusAccepted}, nil
+}
+
+func newMailConfirmApp(t *testing.T) (*App, *mail.Store) {
+	t.Helper()
+	isolateConfigDir(t)
+	if err := updateRawConfig(func(cfg *desktopConfig) error {
+		cfg.MailAccount = &mailAccountRecord{
+			ID: "acct-1", Address: "me@example.com", Enabled: true,
+			PasswordProtected: "not-a-real-blob", Host: "127.0.0.1", Port: 1,
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	app := New(&recordingSink{})
+	st := openTempMailStore(t)
+	mailStoreMu.Lock()
+	mailStoreInst = st
+	mailStoreMu.Unlock()
+	t.Cleanup(func() {
+		if d := app.mailDispatcher(); d != nil {
+			app.mailCtl.mu.Lock()
+			app.mailCtl.dispatch = nil
+			app.mailCtl.store = nil
+			app.mailCtl.mu.Unlock()
+			d.Stop()
+		}
+		mailStoreMu.Lock()
+		if mailStoreInst == st {
+			mailStoreInst = nil
+		}
+		mailStoreMu.Unlock()
+	})
+	return app, st
+}
+
+func seedConfirmableDraft(t *testing.T, st *mail.Store, id string) (mail.Draft, mail.Confirmation) {
+	t.Helper()
+	ctx := context.Background()
+	now := time.Now().UTC()
+	d, err := st.CreateDraftFromProposal(ctx, mail.Draft{
+		ID: id, OwnerScope: mailOwnerLocal, AccountID: "acct-1", Revision: 1,
+		Status: mail.StatusDraft, Subject: "周报", BodyMarkdown: "正文",
+		To:           []mail.MailAddress{{Address: "a@example.com"}},
+		SendMode:     mail.ModeTogether,
+		DispatchMode: mail.ModeImmediate,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := mail.BuildPreparedSnapshot(d, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SavePreparedSnapshot(ctx, snap); err != nil {
+		t.Fatal(err)
+	}
+	conf := mail.NewConfirmation(snap, now, time.Hour)
+	if err := st.SaveConfirmation(ctx, conf); err != nil {
+		t.Fatal(err)
+	}
+	return d, conf
 }
 
 func openTempMailStore(t *testing.T) *mail.Store {

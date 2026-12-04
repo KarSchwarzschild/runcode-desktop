@@ -223,6 +223,21 @@ func (s *Store) SaveDraft(ctx context.Context, d Draft, expectedRevision int64) 
 	return d, nil
 }
 
+// SetDraftStatus 只改投递状态，不比较修订号。确认已经落库但 CAS 保存冲突时，
+// 用它把草稿移出可再次确认的状态，避免同一封信再开一条确认。
+func (s *Store) SetDraftStatus(ctx context.Context, id, owner, status string, now time.Time) error {
+	res, err := s.db.ExecContext(ctx, `UPDATE drafts SET status=?, updated_at_utc=? WHERE id=? AND owner_scope=?`,
+		status, fmtTime(now), id, owner)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // GetDraft 仅当 owner 在授权集合内时返回正文。
 func (s *Store) GetDraft(ctx context.Context, id string, owners []string) (Draft, error) {
 	d, err := s.loadDraft(ctx, id)

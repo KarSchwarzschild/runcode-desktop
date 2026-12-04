@@ -4,7 +4,7 @@
 const RULES: { re: RegExp; zh: string }[] = [
   { re: /empty subject/i, zh: '请填写主题' },
   { re: /subject too long/i, zh: '主题过长（最多 200 字）' },
-  { re: /header injection in subject/i, zh: '主题含有非法换行或冒号，请修改后重试' },
+  { re: /header injection in subject/i, zh: '主题含有非法换行，请修改后重试' },
   { re: /empty body/i, zh: '请填写正文内容' },
   { re: /body too large/i, zh: '正文过长，请删减后重试' },
   { re: /native HTML/i, zh: '正文不能包含 HTML 标签，请使用 Markdown 纯文本' },

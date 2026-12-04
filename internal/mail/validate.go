@@ -17,7 +17,8 @@ const (
 var (
 	// htmlTagRe 检测用户试图写入原生 HTML 标签（邮件正文只允许 Markdown）。
 	htmlTagRe = regexp.MustCompile(`(?is)<\s*/?\s*[a-z][^>]*>`)
-	// headerInjectRe 拒绝主题/显示名中的换行与冒号头注入。
+	// headerInjectRe 拒绝显示名和地址里的换行与「冒号+空白」头注入。
+	// 主题单独处理：Re: hello、会议: 周五 是正常主题，只拒绝 CR/LF。
 	headerInjectRe = regexp.MustCompile(`[\r\n]|:\s`)
 )
 
@@ -112,8 +113,8 @@ func ValidateDraftEdit(edit DraftEdit) error {
 	if utf8.RuneCountInString(subject) > maxSubjectRunes {
 		return fmt.Errorf("%w: 主题过长（最多 200 字）", ErrInvalid)
 	}
-	if headerInjectRe.MatchString(subject) {
-		return fmt.Errorf("%w: 主题含有非法换行或冒号，请修改后重试", ErrInvalid)
+	if strings.ContainsAny(subject, "\r\n") {
+		return fmt.Errorf("%w: 主题含有非法换行，请修改后重试", ErrInvalid)
 	}
 	body := strings.TrimSpace(edit.BodyMarkdown)
 	if body == "" {

@@ -1,6 +1,10 @@
 package mail
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+)
 
 func TestDedupeRecipientListsAcrossToCcBcc(t *testing.T) {
 	to, cc, bcc := DedupeRecipientLists(
@@ -19,6 +23,35 @@ func TestDedupeRecipientListsAcrossToCcBcc(t *testing.T) {
 	}
 	if to[0].Name != "甲" {
 		t.Fatalf("kept display name %q", to[0].Name)
+	}
+}
+
+func TestValidateDraftSubjectAllowsColon(t *testing.T) {
+	for _, subject := range []string{"Re: hello", "会议: 周五", "http://example.com/a"} {
+		if err := ValidateDraftEdit(sampleDraftEdit(subject)); err != nil {
+			t.Fatalf("subject %q: %v", subject, err)
+		}
+	}
+}
+
+func TestValidateDraftSubjectRejectsNewlines(t *testing.T) {
+	for _, subject := range []string{"周报\r\nBcc: evil@example.com", "周报\nBcc: evil@example.com"} {
+		err := ValidateDraftEdit(sampleDraftEdit(subject))
+		if !errors.Is(err, ErrInvalid) {
+			t.Fatalf("subject %q err = %v", subject, err)
+		}
+		if strings.Contains(err.Error(), "冒号") {
+			t.Fatalf("newline rejection blamed the colon: %v", err)
+		}
+	}
+}
+
+func sampleDraftEdit(subject string) DraftEdit {
+	return DraftEdit{
+		AccountID: "acct-1", Subject: subject, BodyMarkdown: "正文",
+		To:           []MailAddress{{Address: "a@example.com"}},
+		SendMode:     ModeTogether,
+		DispatchMode: ModeImmediate,
 	}
 }
 
