@@ -1325,3 +1325,9 @@ export interface VisionSettings {
 export interface Warning {
   message: string;
 }
+
+// Mirrors protocol.WindowCapabilitiesView. WindowCapabilitiesView 是宿主窗口能力只读快照；不查任务库。
+export interface WindowCapabilitiesView {
+  available: boolean;
+  backgroundSupported: boolean;
+}

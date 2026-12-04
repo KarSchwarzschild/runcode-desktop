@@ -162,4 +162,9 @@ var CommandKinds = map[string]hostproto.CommandKind{
 	"GetUsageDimensions":   hostproto.CommandQuery,
 	"GetLocalUsageTenants": hostproto.CommandQuery,
 	"ResetLocalUsageStore": hostproto.CommandTrigger,
+
+	// 窗口关闭与退出。支持后台的宿主可以只藏主窗；退出始终先确认。
+	"CloseMainWindow":       hostproto.CommandTrigger,
+	"RequestAppExit":        hostproto.CommandTrigger,
+	"GetWindowCapabilities": hostproto.CommandQuery,
 }

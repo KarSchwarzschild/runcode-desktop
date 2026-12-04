@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -15,6 +16,7 @@ const ExitTimeout = 20 * time.Second
 // in-app quit, SIGTERM, update install) shares the same result.
 type exitState struct {
 	once     sync.Once
+	closing  atomic.Bool
 	done     chan struct{}
 	deadline time.Time
 }
@@ -28,6 +30,7 @@ type exitState struct {
 // the sessions' final writes and closes only after every session has finished.
 func (a *App) PrepareExit(limit time.Duration) bool {
 	a.exit.once.Do(func() {
+		a.exit.closing.Store(true)
 		a.exit.done = make(chan struct{})
 		a.exit.deadline = time.Now().Add(limit)
 		go func() {

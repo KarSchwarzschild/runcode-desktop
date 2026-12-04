@@ -35,8 +35,9 @@ import (
 // their protocol codes at every command boundary. Host-side failures already
 // arrive as *protocol.Error and pass through untouched.
 var (
-	errNoSession = errors.New("no active session")
-	errBusy      = errors.New("a turn is already in progress")
+	errNoSession  = errors.New("no active session")
+	errBusy       = errors.New("a turn is already in progress")
+	errAppExiting = errors.New("应用正在退出，无法创建会话")
 )
 
 // Dialoger opens native file/folder pickers. The Wails shell implements it; the
@@ -265,6 +266,9 @@ type App struct {
 	usageMu      sync.RWMutex
 	usageStore   *localusage.Store
 	usageInitErr error
+	// windowCtrl 是外壳注入的关闭/退出宿主。GetWindowCapabilities 只读它。
+	windowMu   sync.Mutex
+	windowCtrl WindowController
 }
 
 // New returns an App that emits events to sink. Session events are enveloped
@@ -902,6 +906,9 @@ func (a *App) StartSession(req StartSessionRequest) (SessionInfo, error) {
 	}
 	a.startMu.Lock()
 	defer a.startMu.Unlock()
+	if a.exit.closing.Load() {
+		return SessionInfo{}, wireError(errAppExiting)
+	}
 	// Record the workspace before the build so session listing works even when
 	// this start fails (pre-host behavior).
 	a.mu.Lock()
@@ -940,6 +947,9 @@ func (a *App) openSessionHeld(cfg engine.Config) (SessionInfo, error) {
 // 别的东西,它就没了"——先是新建对话,再是换工作区,最后是点最近对话。替换式打开
 // 留给真正意味着"这条会话要被换掉"的地方:换模型/改设置的原地重建、重载 MCP。
 func (a *App) addSessionHeld(cfg engine.Config, passport bool, tenantID string, refs ...modelReference) (SessionInfo, error) {
+	if a.exit.closing.Load() {
+		return SessionInfo{}, errAppExiting
+	}
 	if info, ok, err := a.focusIfAlreadyOpenHeld(cfg.Resume); ok {
 		return info, err
 	}
@@ -950,6 +960,9 @@ func (a *App) addSessionHeld(cfg engine.Config, passport bool, tenantID string, 
 // identity. Callers that build a new connection pass its origin directly; callers
 // that reuse a.config use openSessionHeld and inherit the stored identity.
 func (a *App) openSessionWithConnectionHeld(cfg engine.Config, passport bool, tenantID string, refs ...modelReference) (SessionInfo, error) {
+	if a.exit.closing.Load() {
+		return SessionInfo{}, errAppExiting
+	}
 	if info, ok, err := a.focusIfAlreadyOpenHeld(cfg.Resume); ok {
 		return info, err
 	}
@@ -1013,6 +1026,9 @@ func (a *App) buildSessionModeHeld(ctx context.Context, cfg engine.Config, passp
 }
 
 func (a *App) buildSessionResolvedHeld(ctx context.Context, cfg engine.Config, passport bool, tenantID string, focus, restoreModel bool, refs ...modelReference) (SessionInfo, error) {
+	if a.exit.closing.Load() {
+		return SessionInfo{}, errAppExiting
+	}
 	requested := cfg.Model
 	cfg, err := restoredContextModel(ctx, cfg, restoreModel)
 	if err != nil {

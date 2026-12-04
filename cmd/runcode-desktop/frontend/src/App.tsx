@@ -181,7 +181,7 @@ export default function App() {
   if (!session.started) {
     return (
       <div className="flex flex-col h-screen">
-        <TitleBar />
+        <TitleBar onError={toast.show} />
         {session.initialReq ? (
           <StartForm onStart={session.start} starting={session.starting} error={session.startError} initial={session.initialReq} />
         ) : (
@@ -216,7 +216,7 @@ export default function App() {
 
   return (
     <div className="flex flex-col h-screen">
-      <TitleBar />
+      <TitleBar onError={toast.show} />
       <div className="flex flex-1 min-h-0">
         <Sidebar
           collapsed={sidebarCollapsed}
