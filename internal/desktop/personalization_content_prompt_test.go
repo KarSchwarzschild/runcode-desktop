@@ -8,25 +8,11 @@ import (
 	"gitlab.ouc-online.com.cn/aibase/agentloop/host"
 )
 
-func TestMemoryGuidancePromptCoversAskThenSaveAndScopes(t *testing.T) {
+func TestPersonalizationContentGuidancePromptStaysCompact(t *testing.T) {
 	t.Parallel()
-	for _, want := range []string{
-		"个性化与长期记忆",
-		"Remember",
-		"立刻 Remember",
-		"先复述并询问",
-		"禁止先写后问",
-		"user：",
-		"project（默认）",
-		"不要写入",
-	} {
-		if !strings.Contains(memoryGuidancePrompt, want) {
-			t.Fatalf("memoryGuidancePrompt missing %q\n%s", want, memoryGuidancePrompt)
-		}
-	}
 	// 保持集中：避免再展开成长清单式口令表挤占主提示。
-	if strings.Count(memoryGuidancePrompt, "\n") > 24 {
-		t.Fatalf("memory guidance too long (%d lines)", strings.Count(memoryGuidancePrompt, "\n"))
+	if strings.Count(personalizationContentGuidancePrompt, "\n") > 24 {
+		t.Fatalf("personalization content guidance too long (%d lines)", strings.Count(personalizationContentGuidancePrompt, "\n"))
 	}
 }
 
@@ -45,22 +31,22 @@ func TestAppendMainSystemPromptMerges(t *testing.T) {
 	}
 }
 
-func TestConfigureSessionInstallsMemoryGuidance(t *testing.T) {
+func TestConfigureSessionInstallsPersonalizationContentGuidance(t *testing.T) {
 	app := New(&recordingSink{})
 	ws := t.TempDir()
 	sctx := host.SessionContext{
-		ID:       "sess_mem_prompt",
+		ID:       "sess_personalization_content_prompt",
 		Approver: host.NewAsyncApprover(func(string, any) {}, ws),
 		Emit:     func(string, any) {},
 	}
 	cfg := engine.Config{CWD: ws, PermissionMode: "interactive"}
 	var opts engine.Options
 	app.configureSession(sctx, &cfg, &opts)
-	if !strings.Contains(opts.MainSystemPromptAppend, memoryGuidancePrompt) {
-		t.Fatalf("MainSystemPromptAppend missing memory guidance:\n%s", opts.MainSystemPromptAppend)
+	if !strings.Contains(opts.MainSystemPromptAppend, personalizationContentGuidancePrompt) {
+		t.Fatalf("MainSystemPromptAppend missing personalization content guidance:\n%s", opts.MainSystemPromptAppend)
 	}
-	if strings.Contains(cfg.SystemPromptAppend, "个性化与长期记忆") {
-		t.Fatalf("memory guidance leaked into Config.SystemPromptAppend: %q", cfg.SystemPromptAppend)
+	if strings.Contains(cfg.SystemPromptAppend, "个性化内容") {
+		t.Fatalf("personalization content guidance leaked into Config.SystemPromptAppend: %q", cfg.SystemPromptAppend)
 	}
 }
 

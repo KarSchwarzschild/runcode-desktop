@@ -101,11 +101,11 @@ func memoryScopePath(scope MemoryScope, workspace, userConfigDir string) (string
 		return filepath.Join(userConfigDir, "runcode", engine.MemoryFileName), nil
 	case MemoryScopeProject:
 		if strings.TrimSpace(workspace) == "" {
-			return "", errors.New("没有活动工作区，无法保存项目记忆")
+			return "", errors.New("没有活动工作区，无法保存当前工作区个性化内容")
 		}
 		return filepath.Join(workspace, ".runcode", engine.MemoryFileName), nil
 	default:
-		return "", fmt.Errorf("记忆范围无效：%q", scope)
+		return "", fmt.Errorf("个性化内容范围无效：%q", scope)
 	}
 }
 
@@ -123,7 +123,7 @@ func normalizeMemoryEntries(in []string) []string {
 
 func writeMemoryFile(path string, entries []string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return fmt.Errorf("创建记忆目录失败: %w", err)
+		return fmt.Errorf("创建个性化内容目录失败: %w", err)
 	}
 	var b strings.Builder
 	b.WriteString(memoryFileHeader)
