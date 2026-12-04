@@ -36,8 +36,8 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-describe('memory navigation', () => {
-  it('keeps the profile memory entry wired to the memory view', () => {
+describe('project-instructions navigation', () => {
+  it('keeps the profile project-instructions entry wired to the memory view', () => {
     expectTypeOf<View>().toEqualTypeOf<'chat' | 'settings' | 'plugins' | 'market' | 'permissions' | 'memory'>()
     const onNav = vi.fn()
 
@@ -68,9 +68,9 @@ describe('memory navigation', () => {
     click(trigger)
 
     const menuItems = profileMenuItems(trigger)
-    expect(menuItems.map((item) => item.textContent?.trim())).toEqual(['记忆', '权限', '设置'])
+    expect(menuItems.map((item) => item.textContent?.trim())).toEqual(['项目指令', '权限', '设置'])
 
-    click(menuItems.find((item) => item.textContent?.trim() === '记忆'))
+    click(menuItems.find((item) => item.textContent?.trim() === '项目指令'))
     expect(onNav).toHaveBeenCalledWith('memory')
   })
 })
