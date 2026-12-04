@@ -7,6 +7,7 @@ import type { ArtifactActions } from '@/chat/artifact-actions'
 import { clampPreviewWidth, previewWidthBounds } from '@/preview/classify'
 import type { CodePreviewTarget } from '@/preview/code-preview'
 import { closeTab, openTab, tabKey, type PreviewTab } from '@/preview/tabs'
+import { clearInlineFiles } from './inline-preview-status'
 
 export type PreviewPanelState = ReturnType<typeof usePreviewPanel>
 
@@ -29,7 +30,13 @@ export function usePreviewPanel(sessionID: string, notify: (text: string) => voi
     if (!sessionId || !['invalidating', 'ready', 'closed'].includes(phase)) return
     const previous = lifecycle.current.get(sessionId)
     if (phase === 'ready' && previous && previous.generation === generation && !previous.blocked) return
-    lifecycle.current.set(sessionId, { blocked: phase !== 'ready', generation })
+    // 只在拿到非空 generation 时记录，避免空串让后续校验（state?.generation && …）被跳过。
+    const nextGeneration = phase === 'ready' && generation ? generation : previous?.generation
+    lifecycle.current.set(sessionId, { blocked: phase !== 'ready', generation: nextGeneration })
+    if (phase === 'closed') {
+      lifecycle.current.delete(sessionId)
+      clearInlineFiles(sessionId)
+    }
     if (owner.current === sessionId) scope.current.invalidate()
     // A rebuilt host cannot honor old capability handles. Close its tabs so a
     // fresh user action obtains references from the new generation.
@@ -94,7 +101,11 @@ export function usePreviewPanel(sessionID: string, notify: (text: string) => voi
   }
   const openReference = (artifact: ArtifactReference) => {
     const state = lifecycle.current.get(sessionID)
-    if (owner.current !== sessionID || artifact.sessionId !== sessionID || state?.blocked || (state?.generation && artifact.generation !== state.generation)) { void releaseArtifact(artifact.reference).catch(() => {}); return false }
+    const generationMismatch = !!state?.generation && !!artifact.generation && artifact.generation !== state.generation
+    if (owner.current !== sessionID || artifact.sessionId !== sessionID || state?.blocked || generationMismatch) {
+      void releaseArtifact(artifact.reference).catch(() => {})
+      return false
+    }
     open({ kind: 'file', relPath: artifact.path, artifact })
     return true
   }
@@ -168,14 +179,17 @@ export function usePreviewPanel(sessionID: string, notify: (text: string) => voi
   // 留在旧目录的那几条还开着，它们的标签依然有效。会话与目录一一对应且终生不变，
   // 于是"标签失效"这件事只会随会话一起消失（dropSession），不再需要全局清空。
   const closeAll = () => { patch({ tabs: [], active: null }) }
-  // dropSession 丢掉一条会话的标签——那条会话被关掉时。
-  const dropSession = (id: string) =>
+  // dropSession 丢掉一条会话的标签与内联预览抑制状态——那条会话被关掉时。
+  const dropSession = (id: string) => {
+    clearInlineFiles(id)
+    lifecycle.current.delete(id)
     setBySession((m) => {
       if (!(id in m)) return m
       const next = { ...m }
       delete next[id]
       return next
     })
+  }
 
   // 切换焦点只收起文件浏览器；各会话标签保留，迟到结果由 action-scope 丢弃。
   const focused = useRef(sessionID)

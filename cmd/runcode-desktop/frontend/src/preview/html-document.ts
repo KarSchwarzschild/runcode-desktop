@@ -46,6 +46,10 @@ function removeExternalContent(root: Document | DocumentFragment, blocked: { scr
     el.remove()
   }
   for (const el of Array.from(root.querySelectorAll('*'))) {
+    // allow-scripts 下 on* 会执行；静态路径靠 DOMPurify 剥掉，脚本路径必须在这里清。
+    for (const attr of Array.from(el.attributes)) {
+      if (/^on/i.test(attr.name)) el.removeAttribute(attr.name)
+    }
     for (const attr of ['action', 'formaction', 'target', 'formtarget', 'ping', 'download']) el.removeAttribute(attr)
     if (el.localName === 'a' || el.localName === 'area') {
       el.removeAttribute('href')
@@ -53,6 +57,14 @@ function removeExternalContent(root: Document | DocumentFragment, blocked: { scr
     }
     // 模板仍交给生成脚本克隆，模板内部的外部依赖也提前计数并清除。
     if (el.localName === 'template') removeExternalContent((el as HTMLTemplateElement).content, blocked)
+  }
+}
+
+/** outerHTML → srcDoc 时，脚本正文里的 `</script>` 会提前关掉标签；JS 里 `<\/script>` 语义不变。 */
+export function escapeScriptEndsForSrcdoc(doc: Document): void {
+  for (const script of Array.from(doc.querySelectorAll('script'))) {
+    const text = script.textContent
+    if (text && /<\/script/i.test(text)) script.textContent = text.replace(/<\/(script)/gi, '<\\/$1')
   }
 }
 
@@ -133,6 +145,7 @@ export function prepareHtmlPreview(source: string): HtmlDocumentResult {
   // CSP 必须先于 bootstrap、生成样式和生成脚本，原文所有 meta 已被移除。
   doc.head.prepend(csp, charset, bootstrap)
   if (!doc.body) doc.documentElement.appendChild(doc.createElement('body'))
+  escapeScriptEndsForSrcdoc(doc)
   return { ok: true, srcdoc: `<!doctype html>${doc.documentElement.outerHTML}`, mode: 'scripted', channel, blocked }
 }
 

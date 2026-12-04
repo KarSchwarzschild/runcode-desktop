@@ -131,8 +131,8 @@ export function InlinePreview({
           const r = prepareHtmlPreview(stableSource)
           if (!r.ok) { fail(r.reason); return }
           if (!cancelled && gen === genRef.current) {
+            // 先不记 rendered：名额未挂上 iframe 时仍是占位，避免误抑制侧栏自动预览。
             setReady({ ...r, kind: 'html' })
-            reportPaths(sessionId, paths, 'rendered')
           }
           return
         }
@@ -279,6 +279,7 @@ export function InlinePreview({
             onZoomPercentChange={applyZoom}
             defaultNode={defaultNode}
             onHeightChange={() => notify.current?.()}
+            onMounted={() => reportPaths(sessionId, relatedPaths, 'rendered')}
             onFallback={(reason) => {
               setFailReason(reason)
               logPreviewFailure({ kind: 'html', reason, messageId })
@@ -343,5 +344,3 @@ function SourceShell({ children }: { children: ReactNode }) {
 function targetFullscreen(ready: Extract<Ready, { kind: 'svg' | 'mermaid' }> | null, view: 'preview' | 'source'): boolean {
   return !!ready && view === 'preview'
 }
-
-/** HTML：先占位并观察视口，有名额才挂 HtmlFrame；无 IO 且无名额时回退源码。 */

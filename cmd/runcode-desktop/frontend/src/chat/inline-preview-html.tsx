@@ -17,7 +17,7 @@ export type InlineHtmlPreviewMode = 'static' | 'scripted'
  * 具体 iframe 缩放、高度治理与 postMessage 校验留在 HtmlFrame 内。
  */
 export function HtmlPreviewGate({
-  srcdoc, mode, channel, zoomPercent, onZoomPercentChange, defaultNode, onHeightChange, onFallback,
+  srcdoc, mode, channel, zoomPercent, onZoomPercentChange, defaultNode, onHeightChange, onMounted, onFallback,
 }: {
   srcdoc: string
   mode: InlineHtmlPreviewMode
@@ -26,6 +26,8 @@ export function HtmlPreviewGate({
   onZoomPercentChange: (percent: number) => void
   defaultNode: ReactNode
   onHeightChange?: () => void
+  /** iframe 真正挂上时回调（有名额）；用于延迟上报 rendered。 */
+  onMounted?: () => void
   onFallback?: (reason: string) => void
 }) {
   const shellRef = useRef<HTMLDivElement>(null)
@@ -35,10 +37,16 @@ export function HtmlPreviewGate({
   const unsupported = noIo && !hasSlot
   const onFallbackRef = useRef(onFallback)
   onFallbackRef.current = onFallback
+  const onMountedRef = useRef(onMounted)
+  onMountedRef.current = onMounted
 
   useEffect(() => {
     if (unsupported) onFallbackRef.current?.('platform-unsupported')
   }, [unsupported])
+
+  useEffect(() => {
+    if (hasSlot && !unsupported) onMountedRef.current?.()
+  }, [hasSlot, unsupported])
 
   // 无 IntersectionObserver 且拿不到名额 → 保留源码，不显示无限空白。
   if (unsupported) {

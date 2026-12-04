@@ -46,10 +46,11 @@ export function listFenceBlocks(source: string): FenceBlock[] {
   return out
 }
 
-export function selectPreviewBlocks(source: string, _streaming: boolean): Map<string, StaticPreviewKind> {
+export function selectPreviewBlocks(source: string): Map<string, StaticPreviewKind> {
   const selected = new Map<string, StaticPreviewKind>()
   const candidates = []
   for (const b of listFenceBlocks(source)) {
+    // 流式时未闭合围栏由 fenceClosed 直接剔除，不必再传 streaming。
     const closed = fenceClosed(source, b.start, b.end)
     const decision = classifyCodeBlock({ lang: b.lang, meta: b.meta, value: b.value, closed })
     if (!decision.kind) continue
@@ -88,8 +89,8 @@ export function AssistantMarkdown({
 }: AssistantMarkdownProps) {
   const enable = !textOnly
   const selected = useMemo(
-    () => (enable ? selectPreviewBlocks(children, streaming) : new Map<string, StaticPreviewKind>()),
-    [enable, streaming, children],
+    () => (enable ? selectPreviewBlocks(children) : new Map<string, StaticPreviewKind>()),
+    [enable, children],
   )
   const pathsByKind = useMemo(() => {
     // 流式路径可能先出现、文件稍后才落盘；等 TurnEnd 后再读取，避免重复申请 artifact。
@@ -141,7 +142,8 @@ export function AssistantMarkdown({
           messageId={messageId}
           previewId={id}
           sessionId={sessionId}
-          relatedPaths={pathsByKind?.[kind]}
+          // 仅当该类型恰好一个路径时才上报抑制键，避免多个围栏共用路径列表互相覆盖状态。
+          relatedPaths={pathsByKind?.[kind]?.length === 1 ? pathsByKind[kind] : undefined}
           onOpenCodePreview={onOpenCodePreview}
         />
       )

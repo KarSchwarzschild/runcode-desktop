@@ -168,13 +168,6 @@ export function contentDigest(text: string): string {
   return `${hi}${lo}-${text.length.toString(16)}`
 }
 
-// RENDERER_VERSION 进入缓存键：清理规则或渲染配置变了，旧缓存自然失效。
-export const RENDERER_VERSION = 1
-
-export function previewCacheKey(parts: { sessionId: string; messageId: string; kind: StaticPreviewKind; digest: string }): string {
-  return [RENDERER_VERSION, parts.sessionId, parts.messageId, parts.kind, parts.digest].join('|')
-}
-
 export type PreviewCandidate = { id: string; kind: StaticPreviewKind; digest: string }
 
 // planMessagePreviews 按出现顺序挑出一条消息里真正要渲染的节点：同类型同内容只渲染

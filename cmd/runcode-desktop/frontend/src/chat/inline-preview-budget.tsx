@@ -165,7 +165,8 @@ export function useHtmlPreviewSlot(ref: RefObject<Element | null>, enabled: bool
 
   return useSyncExternalStore(
     store ? store.subscribe : () => () => {},
-    () => (enabled && store ? store.hasSlot(id) : false),
+    // 无 Provider 时不限名额（避免漏包一层就永久空白）；有 Provider 才走账本。
+    () => (enabled ? (store ? store.hasSlot(id) : true) : false),
     () => false,
   )
 }

@@ -5,6 +5,7 @@ export function downloadSvgText(svg: string, filename: string): boolean {
   anchor.href = url
   anchor.download = filename
   anchor.click()
-  URL.revokeObjectURL(url)
+  // WebKitGTK 常在 click 返回后才真正取 blob；同拍 revoke 会下到空文件。
+  window.setTimeout(() => URL.revokeObjectURL(url), 2_000)
   return true
 }

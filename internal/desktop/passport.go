@@ -24,8 +24,11 @@ type passportSettings struct {
 	Authority     string // 如 https://passport-ai.ouchn.edu.cn
 	ClientID      string
 	Scopes        string
-	BridgeBaseURL string // 如 https://bridge-aibase.ouc-online.com.cn（不含 /v1）
-	RedirectURI   string // BridgeBaseURL + /oauth/callback
+	BridgeBaseURL string // API 根；可为本地 Bridge（不含 /v1）
+	// RedirectURI 是通行证已登记的 OAuth 回调。非回环时默认 BridgeBaseURL+/oauth/callback；
+	// Bridge 为 localhost/127.0.0.1/::1 时默认正式中转，可用 RUNCODE_PASSPORT_REDIRECT_URI 覆盖。
+	// 授权与换票必须共用同一值；本地随机端口只走 state，不进 redirect_uri。
+	RedirectURI string
 }
 
 const defaultBridgeBaseURL = "https://bridge-aibase.ouc-online.com.cn"

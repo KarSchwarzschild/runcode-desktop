@@ -27,7 +27,6 @@ const LABELS: Record<string, string> = {
   unclosed: '代码块未闭合',
   source: '已指定仅显示源码',
   'html-fragment': 'HTML 片段需完整文档或 preview 标记',
-  'not-html': '不是有效的 HTML',
 }
 
 export function previewFailureLabel(code: PreviewFailureCode | null | undefined): string {

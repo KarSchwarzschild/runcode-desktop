@@ -155,15 +155,22 @@ export function createMermaidRenderer(
     const check = checkMermaidSource(source)
     if (!check.ok) return check
     if (!mermaidRuntimeSupported()) return { ok: false, reason: 'platform-unsupported' }
+
+    // 本地 abort：超时与外部取消共用；同步布局仍无法打断，但间隙与收尾会短路。
+    const local = new AbortController()
+    const onExternalAbort = () => local.abort()
+    if (signal?.aborted) local.abort()
+    else signal?.addEventListener('abort', onExternalAbort, { once: true })
+
     const run = enqueue(async (): Promise<MermaidResult> => {
-      if (signal?.aborted) return { ok: false, reason: 'cancelled' }
+      if (local.signal.aborted) return { ok: false, reason: 'cancelled' }
       let mermaid: MermaidApi
       try {
         mermaid = await ready()
       } catch {
         return { ok: false, reason: 'load-failed' }
       }
-      if (signal?.aborted) return { ok: false, reason: 'cancelled' }
+      if (local.signal.aborted) return { ok: false, reason: 'cancelled' }
       const id = `runcode-mmd-${++seq}`
       // 测量容器放在视口外而不是 display:none——后者会让文字测量得到 0，布局全错。
       const box = document.createElement('div')
@@ -173,6 +180,7 @@ export function createMermaidRenderer(
       let svg: string
       try {
         await mermaid.parse(source)
+        if (local.signal.aborted) return { ok: false, reason: 'cancelled' }
         svg = (await mermaid.render(id, source, box)).svg
       } catch (err) {
         // 运行时若仍撞上 CSSStyleSheet 等平台缺口，归为 platform-unsupported。
@@ -184,20 +192,28 @@ export function createMermaidRenderer(
         document.getElementById(id)?.remove()
         document.getElementById('d' + id)?.remove()
       }
-      if (signal?.aborted) return { ok: false, reason: 'cancelled' }
+      if (local.signal.aborted) return { ok: false, reason: 'cancelled' }
       const clean = sanitizeSvg(svg)
       return clean.ok ? clean : { ok: false, reason: 'unsafe-output' }
     })
-    if (!run) return { ok: false, reason: 'busy' }
-    // 超时先让界面稳定回退源码；同步布局无法被定时器打断，任务结束后仍会自行清理 DOM。
+    if (!run) {
+      signal?.removeEventListener('abort', onExternalAbort)
+      return { ok: false, reason: 'busy' }
+    }
+
+    // 超时先让界面稳定回退源码；任务结束后仍会自行清理 DOM。
     let timer = 0 as ReturnType<typeof setTimeout>
     const timeout = new Promise<MermaidResult>((resolve) => {
-      timer = setTimeout(() => resolve({ ok: false, reason: 'timeout' }), opts.timeoutMs ?? 15_000)
+      timer = setTimeout(() => {
+        local.abort()
+        resolve({ ok: false, reason: 'timeout' })
+      }, opts.timeoutMs ?? 15_000)
     })
     try {
       return await Promise.race([run, timeout])
     } finally {
       clearTimeout(timer)
+      signal?.removeEventListener('abort', onExternalAbort)
     }
   }
 }
