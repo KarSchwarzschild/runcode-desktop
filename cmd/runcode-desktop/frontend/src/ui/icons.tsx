@@ -14,6 +14,7 @@ export const TOOL_ICON: Record<string, string> = {
   Bash: 'terminal', BashOutput: 'terminal', KillShell: 'terminal',
   Grep: 'search', Glob: 'search', WebFetch: 'globe', WebSearch: 'globe',
   TodoWrite: 'grid', Analyze: 'sparkles', analyze_image: 'file-image', AskUser: 'chat', open_preview: 'file',
+  search_contacts: 'search', add_mail_contact: 'at', send_email: 'send',
   Task: 'bot', Skill: 'book', Remember: 'sparkles',
   Wait: 'clock', GetCurrentTime: 'clock', install_runtime: 'terminal',
   'general-purpose': 'bot', 'code-reviewer': 'shield', 'code-explorer': 'search',

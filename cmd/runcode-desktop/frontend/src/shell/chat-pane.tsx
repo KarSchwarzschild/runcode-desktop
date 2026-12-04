@@ -31,6 +31,7 @@ export function ChatPane({
   sessionId,
   recorderCard,
   onGenerateMinutes, onRetryQuestion, onEditQuestion, questionActionsDisabled,
+  onOpenMailDraft, onOpenMailSettings,
 }: {
   onRetryQuestion?: (id: string) => void
   onEditQuestion?: (id: string) => void
@@ -64,6 +65,8 @@ export function ChatPane({
   recorderCard?: ReactNode
   // onGenerateMinutes 由历史里的录音卡片触发「重新生成纪要」。
   onGenerateMinutes?: (mark: RecordingMark) => void
+  onOpenMailDraft?: (draftId: string) => void
+  onOpenMailSettings?: () => void
 }) {
   const groups = groupBlocks(blocks)
   // 计划胶囊上的聚合数字：本会话改过的文件数与累计增删行数。
@@ -147,7 +150,7 @@ export function ChatPane({
               <BotRow key={g.id}><AgentTaskGroup tasks={g.tasks} /></BotRow>
             ) : (
               <div key={g.block.id}>
-                <BlockView onRetryQuestion={onRetryQuestion} onEditQuestion={onEditQuestion} questionActionsDisabled={questionActionsDisabled} block={g.block} onOpenFile={onOpenFile} onOpenCodePreview={onOpenCodePreview} resolveFile={resolveFile} onGenerateMinutes={onGenerateMinutes} sessionId={sessionId} />
+                <BlockView onRetryQuestion={onRetryQuestion} onEditQuestion={onEditQuestion} questionActionsDisabled={questionActionsDisabled} block={g.block} onOpenFile={onOpenFile} onOpenCodePreview={onOpenCodePreview} resolveFile={resolveFile} onGenerateMinutes={onGenerateMinutes} sessionId={sessionId} onOpenMailDraft={onOpenMailDraft} onOpenMailSettings={onOpenMailSettings} />
                 {g.block.kind === 'assistant' && (
                   <ReplyArtifacts text={g.block.text} files={files} tabs={tabs} onOpen={onOpenFile} />
                 )}

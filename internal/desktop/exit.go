@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,18 +36,26 @@ func (a *App) PrepareExit(limit time.Duration) bool {
 		a.exit.deadline = time.Now().Add(limit)
 		go func() {
 			defer close(a.exit.done)
+			ctx, cancel := context.WithDeadline(context.Background(), a.exit.deadline)
+			defer cancel()
 			var wg sync.WaitGroup
-			wg.Add(1)
+			wg.Add(2)
 			go func() {
 				defer wg.Done()
 				a.Shutdown()
+			}()
+			var mailErr error
+			go func() {
+				defer wg.Done()
+				mailErr = a.prepareMailShutdown(ctx)
 			}()
 			err := a.CloseAllSessions()
 			if err != nil {
 				debugLog("exit: close sessions: %v", err)
 			}
 			wg.Wait()
-			if err == nil {
+			a.stopMail(ctx)
+			if err == nil && mailErr == nil {
 				a.closeLocalUsage()
 			}
 		}()

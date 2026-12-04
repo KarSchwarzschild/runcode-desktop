@@ -18,6 +18,7 @@ import (
 	"github.com/wt68/runcode/internal/codexauth"
 	"github.com/wt68/runcode/internal/codexproxy"
 	"github.com/wt68/runcode/internal/localusage"
+	"github.com/wt68/runcode/internal/mailtool"
 	"github.com/wt68/runcode/internal/officetool"
 	"github.com/wt68/runcode/internal/plantool"
 	"github.com/wt68/runcode/internal/previewtool"
@@ -165,6 +166,9 @@ type App struct {
 	askpassSrv atomic.Pointer[askpassServer]
 
 	exit exitState
+
+	// mailCtl 是本机邮件库与 SMTP 派发器。零值表示尚未初始化；失败只阻断邮件。
+	mailCtl mailCtl
 
 	// rec 是录音纪要的状态（一次只允许一场）。它自带锁，与 mu / startMu
 	// 没有嵌套关系——录音与对话是两条互不相干的线。
@@ -392,6 +396,8 @@ func (a *App) Startup() {
 	if err := a.initLocalUsage(); err != nil {
 		debugLog("local usage init: %v", err)
 	}
+	// 邮件库或派发器失败只阻断邮件，不影响聊天。
+	a.initMail()
 }
 
 // hostSinkAdapter forwards host envelopes to the shell sink under the
@@ -668,12 +674,15 @@ func (a *App) SetQuitter(q Quitter) { a.quit = q }
 // 让"某些会话里 OA 工具一调就被拒"这种问题多一个可能来源。
 var hostToolClasses = func() map[string]permissions.ToolClass {
 	m := map[string]permissions.ToolClass{
-		plantool.Name:       permissions.ClassReadOnly,
-		previewtool.Name:    permissions.ClassReadOnly,
-		officetool.Name:     permissions.ClassReadOnly,
-		runtimetool.Name:    permissions.ClassMutating,
-		browsertool.Name:    permissions.ClassMutating,
-		imageinput.ToolName: permissions.ClassReadOnly,
+		plantool.Name:               permissions.ClassReadOnly,
+		previewtool.Name:            permissions.ClassReadOnly,
+		officetool.Name:             permissions.ClassReadOnly,
+		runtimetool.Name:            permissions.ClassMutating,
+		browsertool.Name:            permissions.ClassMutating,
+		imageinput.ToolName:         permissions.ClassReadOnly,
+		mailtool.SearchContactsName: permissions.ClassReadOnly,
+		mailtool.AddMailContactName: permissions.ClassMutating,
+		mailtool.SendEmailName:      permissions.ClassMutating,
 	}
 	for name, class := range oaToolClasses {
 		m[name] = class
@@ -819,6 +828,8 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 	opts.ExtraTools = append(opts.ExtraTools, runtimetool.New(runtimeInstaller{app: a}))
 	// Browser navigation is a user-visible external action, not a read-only preview.
 	opts.ExtraTools = append(opts.ExtraTools, browsertool.New(openBrowserContext))
+	// 邮件工具只进主会话。OA 锁在权限层单独挡住 send_email。
+	opts.ExtraTools = append(opts.ExtraTools, a.mailTools(cfg, sctx.ID)...)
 	appendSystemPrompt(cfg, localBrowserPrompt)
 	// The desktop's Skill tool discloses exactly what the engine's does and
 	// additionally announces each load, so the chat can show which skill the model

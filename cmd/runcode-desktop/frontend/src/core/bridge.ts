@@ -366,3 +366,21 @@ export type {
   UsageRowQuality, UsageRequestRow, UsageRequestsPage, UsageDimensionRow, UsageDimensionsPage,
 } from './protocol/types'
 export { getUsageOverview, getUsageRequests, getUsageDimensions, getLocalUsageTenants, resetLocalUsageStore } from './protocol/commands'
+
+// ---- 邮箱（MAIL）：命令与类型都来自生成协议，不含附件字段 ------------------
+export type {
+  MailSettings, MailAccountView, MailConnectionTestResult, MailTestSendResult,
+  MailAddressView, MailContactView, MailDraftView, MailOutboxEntryView,
+  MailSendPreview, PrepareMailSendResult, ConfirmMailSendResult,
+  SaveMailDraftRequest, MailContactImportPreview,
+} from './protocol/types'
+export { MailVersions, MailOnboardingStatuses } from './protocol/types'
+export type { MailVersion, MailOnboardingStatus } from './protocol/types'
+export {
+  getMailSettings, saveMailAccount, disableMailAccount, removeMailAccount,
+  confirmMailTestReceipt, testMailConnection, sendMailTestToSelf, openMailOfficialURL,
+  listMailContacts, saveMailContact, deleteMailContact,
+  previewMailContactImport, commitMailContactImport,
+  listMailDrafts, getMailDraft, createMailDraft, saveMailDraft, deleteMailDraft,
+  prepareMailSend, confirmMailSend, listMailOutbox,
+} from './protocol/commands'

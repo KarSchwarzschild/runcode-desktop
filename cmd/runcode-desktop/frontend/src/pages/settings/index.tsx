@@ -1,5 +1,5 @@
 // 设置页：左侧目录 + 右侧单卡。可保存卡自带底部「保存 / 取消」。
-// mail / image-generation 仅保留 section id，本 PR 不挂正文。
+// image-generation 仅保留 section id，本分支不挂正文。
 import { useEffect, useMemo, useState } from 'react'
 import { toModelOptions, type ModelOption } from '@/ui/model-picker'
 import {
@@ -19,6 +19,7 @@ import { ContextSection } from './context'
 import { ContextAuditSection } from './context-audit'
 import { RuntimesSection } from './runtimes'
 import { AboutSection } from './about'
+import { MailSection } from './mail'
 import { InlineError } from '@/ui/feedback'
 import { type UpdateController } from '@/session/use-update'
 import { useRuntimes } from '@/session/use-runtimes'
@@ -32,7 +33,7 @@ import { SettingsNavigation } from './navigation'
 import { SettingsFormActions } from './form-actions'
 import './settings.css'
 
-export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchModel, initialSection }: {
+export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchModel, initialSection, sectionToken = 0 }: {
   initial: Partial<SettingsView>
   info: SessionInfo | null
   busy: boolean
@@ -40,6 +41,8 @@ export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchMod
   onSaved: (info: SessionInfo) => void
   onSwitchModel: (choice: ModelOption) => void
   initialSection?: SettingsSectionId
+  // sectionToken 只在调用方主动打开某一节时递增。可见列表变化不会把它带回来。
+  sectionToken?: number
 }) {
   const [harmJudgeModel, setHarmJudgeModel] = useState(initial.harmJudgeModel ?? '')
   const [harmJudgeVotes, setHarmJudgeVotes] = useState(initial.harmJudgeVotes ?? 1)
@@ -64,6 +67,11 @@ export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchMod
   const runtimes = useRuntimes()
 
   useEffect(() => {
+    if (sectionToken === 0) return
+    setActiveId(initialSection ?? 'passport')
+  }, [sectionToken, initialSection])
+
+  useEffect(() => {
     listCustomModels().then((l) => setCustomModels(l ?? [])).catch(() => {})
     contextAuditStatus().then((s) => setAuditSupported(!!s?.supported)).catch(() => setAuditSupported(false))
   }, [])
@@ -77,6 +85,7 @@ export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchMod
   const caps = useMemo(() => ({
     recorderEnabled: !!BRAND.features.recorder,
     auditSupported,
+    mailEnabled: true,
   }), [auditSupported])
   const categories = useMemo(() => buildSettingsNavigation(caps), [caps])
   const visible = useMemo(() => visibleSectionIds(categories), [categories])
@@ -235,6 +244,7 @@ export function SettingsPage({ initial, info, busy, update, onSaved, onSwitchMod
           </Section>
         )
       case 'mail':
+        return <MailSection />
       case 'image-generation':
         return null
       default:

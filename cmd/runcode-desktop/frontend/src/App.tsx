@@ -1,5 +1,6 @@
 import { useDirectoryAccess } from '@/session/use-directory-access'
 import { ArtifactActionsContext } from '@/chat/artifact-actions'
+import { MailDraftActionsContext } from '@/chat/mail-draft-actions'
 import { useChatDrafts } from '@/session/use-chat-drafts'
 import { useQuestionRetry } from '@/session/use-question-retry'
 // App 只做两件事：把各个 hook 接起来（会话 / 对话 / 权限队列 / 预览栏 / 文件），
@@ -42,13 +43,27 @@ import { MarketPage } from '@/pages/market'
 import { PermissionsPage } from '@/pages/permissions'
 import { MemoryPage } from '@/pages/memory'
 import { SettingsPage } from '@/pages/settings'
+import { type SettingsSectionId } from '@/pages/settings/navigation-model'
 import { UsagePage } from '@/pages/usage'
+import { MailPage } from '@/pages/mail'
 import { StartForm } from '@/pages/start'
 
-export type View = 'chat' | 'settings' | 'plugins' | 'market' | 'permissions' | 'memory' | 'usage'
+export type View = 'chat' | 'settings' | 'plugins' | 'market' | 'permissions' | 'memory' | 'usage' | 'mail'
 
 export default function App() {
   const [view, setView] = useState<View>('chat')
+  const [mailDraftId, setMailDraftId] = useState<string | undefined>()
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId | undefined>()
+  const [settingsToken, setSettingsToken] = useState(0)
+  function openMail(draftId?: string) {
+    setMailDraftId(draftId)
+    setView('mail')
+  }
+  function openSettings(section?: SettingsSectionId) {
+    setSettingsSection(section)
+    setSettingsToken((n) => n + 1)
+    setView('settings')
+  }
   // 输入草稿按会话存：在 A 里写了一半切到 B，那半句不该跟着过去。
   const taRef = useRef<HTMLTextAreaElement>(null)
   // 侧栏折叠态：上提到这里，让折叠开关能放到主栏顶部状态条（「空闲」前），
@@ -244,7 +259,11 @@ export default function App() {
           onSwitchWorkspace={() => { if (!session.switching) void session.pickWorkspaceAndOpen() }}
           onDelete={session.deleteRecent}
           view={view}
-          onNav={setView}
+          onNav={(v) => {
+            if (v === 'settings') openSettings(undefined)
+            else setView(v)
+          }}
+          onOpenMail={() => openMail()}
           onNew={() => {
             if (session.switching) return
             setView('chat')
@@ -296,6 +315,8 @@ export default function App() {
               info={session.info}
               busy={conversation.busy}
               update={update}
+              initialSection={settingsSection}
+              sectionToken={settingsToken}
               onSwitchModel={session.pickModel}
               onSaved={(i) => {
                 session.setInfo(i)
@@ -322,10 +343,14 @@ export default function App() {
           ) : view === 'memory' ? (
             <MemoryPage />
           ) : view === 'usage' ? (
-            <UsagePage passport={passport} onOpenSettings={() => setView('settings')} />
+            <UsagePage passport={passport} onOpenSettings={() => openSettings(undefined)} />
+          ) : view === 'mail' ? (
+            <MailPage initialDraftId={mailDraftId} onOpenSettings={() => openSettings('mail')} />
           ) : (
             <>
-              <ArtifactActionsContext.Provider value={preview.actions}><ChatPane
+              <ArtifactActionsContext.Provider value={preview.actions}><MailDraftActionsContext.Provider value={{ openDraft: (id) => openMail(id), openMailSettings: () => openSettings('mail') }}><ChatPane
+                onOpenMailDraft={(id) => openMail(id)}
+                onOpenMailSettings={() => openSettings('mail')}
                 onRetryQuestion={(id) => void questionRetry.retry(id)}
                 onEditQuestion={(id) => void questionRetry.edit(id)}
                 questionActionsDisabled={questionRetry.disabled}
@@ -353,7 +378,7 @@ export default function App() {
                 resolveFile={workspace.resolve}
                 recorderCard={<LiveRecorderCard rec={recorder} onOpenWindow={() => void showRecorderWindow()} />}
                 onGenerateMinutes={(m) => void sendRecordingRequest(m, 'doc')}
-              /></ArtifactActionsContext.Provider>
+              /></MailDraftActionsContext.Provider></ArtifactActionsContext.Provider>
 
               {permissions.pending && (
                 <PermissionModal

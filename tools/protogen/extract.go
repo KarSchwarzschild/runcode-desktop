@@ -213,6 +213,16 @@ var constGroupSpecs = []constGroupSpec{
 		doc:      "Install stages of one managed runtime pack; the values of RuntimePack.stage.",
 		unionDoc: "RuntimeStage is the closed set of install stages — the shell drives this pipeline itself, so an unknown value is a bug, not a newer peer.",
 	},
+	{
+		goPrefix: "MailVersion", constName: "MailVersions", unionName: "MailVersion", open: false,
+		doc:      "Aliyun enterprise mailbox service presets; host/port are derived and not model-chosen.",
+		unionDoc: "MailVersion is the closed set of mailbox service presets.",
+	},
+	{
+		goPrefix: "MailStatus", constName: "MailOnboardingStatuses", unionName: "MailOnboardingStatus", open: false,
+		doc:      "Mail onboarding fact states; not a single verified boolean.",
+		unionDoc: "MailOnboardingStatus is the closed set of mailbox onboarding progress states.",
+	},
 }
 
 // constExemptTypes names constant types that are transport metadata rather than

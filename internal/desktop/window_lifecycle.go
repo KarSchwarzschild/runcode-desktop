@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"sync"
@@ -32,6 +33,11 @@ type CloseConfirmation struct {
 	Message string
 }
 
+// MailExitSummary 是邮件独立退出摘要。没有派发器时由调用方决定是否报错。
+type MailExitSummary struct {
+	PendingCount int
+}
+
 // WindowLifecycleOptions are the platform-neutral lifecycle seams. The Wails
 // shell supplies window operations, native confirmation and process quit.
 // HoldAdmission is optional; a nil callback is a no-op so exit still proceeds.
@@ -43,12 +49,14 @@ type WindowLifecycleOptions struct {
 	Focus               func()
 	ConfirmExit         func(ExitConfirmation, func(bool))
 	ConfirmClose        func(CloseConfirmation, func(CloseChoice))
-	HoldAdmission       func(reason string) (release func(), err error)
-	PrepareExit         func(time.Duration) bool
-	Quit                func()
-	ForceQuit           func()
-	QuitFallbackDelay   time.Duration
-	ReportError         func(error)
+	// MailExitSummary 可选。nil 时关闭/退出文案保持原样。
+	MailExitSummary   func(context.Context) (MailExitSummary, error)
+	HoldAdmission     func(reason string) (release func(), err error)
+	PrepareExit       func(time.Duration) bool
+	Quit              func()
+	ForceQuit         func()
+	QuitFallbackDelay time.Duration
+	ReportError       func(error)
 }
 
 // WindowHostOptions are the host-only half used by NewAppWindowLifecycle.
@@ -94,6 +102,12 @@ func NewAppWindowLifecycle(app *App, host WindowHostOptions) *WindowLifecycle {
 		Focus:               host.Focus,
 		ConfirmExit:         host.ConfirmExit,
 		ConfirmClose:        host.ConfirmClose,
+		MailExitSummary: func(ctx context.Context) (MailExitSummary, error) {
+			if app == nil {
+				return MailExitSummary{}, nil
+			}
+			return app.mailExitSummary(ctx)
+		},
 		PrepareExit: func(limit time.Duration) bool {
 			if app == nil {
 				return false
@@ -141,8 +155,31 @@ func (l *WindowLifecycle) CloseMainWindow() error {
 		l.cancelConfirmation()
 		return errors.New("原生关闭确认不可用")
 	}
-	l.opts.ConfirmClose(closePrompt(), l.finishClose)
+	prompt := closePrompt()
+	prompt.Message = l.withMailHint(prompt.Message)
+	l.opts.ConfirmClose(prompt, l.finishClose)
 	return nil
+}
+
+func (l *WindowLifecycle) withMailHint(message string) string {
+	if l == nil || l.opts.MailExitSummary == nil {
+		return message
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	sum, err := l.opts.MailExitSummary(ctx)
+	return message + mailExitHint(sum, err)
+}
+
+func mailExitHint(sum MailExitSummary, err error) string {
+	switch {
+	case err != nil:
+		return "\n\n无法确认待发邮件状态；直接退出可能中断邮件投递。"
+	case sum.PendingCount > 0:
+		return fmt.Sprintf("\n\n待发邮件：%d 封；直接退出会停止投递。", sum.PendingCount)
+	default:
+		return ""
+	}
 }
 
 func closePrompt() CloseConfirmation {
@@ -212,7 +249,9 @@ func (l *WindowLifecycle) RequestAppExit() error {
 		l.cancelConfirmation()
 		return errors.New("原生退出确认不可用")
 	}
-	l.opts.ConfirmExit(exitPrompt(), l.finishExit)
+	prompt := exitPrompt()
+	prompt.Message = l.withMailHint(prompt.Message)
+	l.opts.ConfirmExit(prompt, l.finishExit)
 	return nil
 }
 

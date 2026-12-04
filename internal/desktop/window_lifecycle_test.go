@@ -469,3 +469,15 @@ func TestWindowControllerCapabilities(t *testing.T) {
 		t.Fatalf("installed controller = %+v", view)
 	}
 }
+
+func TestMailExitHintStaysQuietWithoutPending(t *testing.T) {
+	if got := mailExitHint(MailExitSummary{}, nil); got != "" {
+		t.Fatalf("empty summary = %q", got)
+	}
+	if got := mailExitHint(MailExitSummary{PendingCount: 2}, nil); !strings.Contains(got, "待发邮件：2") {
+		t.Fatalf("pending = %q", got)
+	}
+	if got := mailExitHint(MailExitSummary{}, errors.New("mail unavailable")); !strings.Contains(got, "无法确认待发邮件") {
+		t.Fatalf("error = %q", got)
+	}
+}
