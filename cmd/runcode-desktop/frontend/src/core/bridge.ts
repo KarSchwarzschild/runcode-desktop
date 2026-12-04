@@ -105,6 +105,12 @@ export type { Error as ProtocolError } from './protocol/types'
 export { Events, ToolEventTypes, Decisions, ErrCodes, PlanStages, PlanStates, SkillInstallStages, UpdateStages, RuntimePackIds, RuntimeStages, MemoryScopes, ProtocolVersion } from './protocol/types'
 
 export type { PassportTenant } from './protocol/types'
+export type { PersonalizationContents } from './personalization-content'
+export {
+  PersonalizationContentScopes,
+  readPersonalizationContents,
+  savePersonalizationContents,
+} from './personalization-content'
 
 // ---- events (generated; unwraps the Envelope exactly like the old helpers) ----
 export { onEvent, onEnvelope } from './protocol/events'
