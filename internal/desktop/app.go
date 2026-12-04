@@ -705,6 +705,7 @@ func (a *App) configureSession(sctx host.SessionContext, cfg *engine.Config, opt
 	opts.OmitRequestSnapshots = true
 	// 主会话唯一的个性化/长期记忆策略段（何时写、先问再写、user/project）。
 	appendMainSystemPrompt(opts, memoryGuidancePrompt)
+	appendMainSystemPrompt(opts, buildPersonalizationPrompt(a.GetPersonalizationSettings()))
 	account := ""
 	if cfg.TokenSource != nil && a.tokens != nil {
 		account = a.tokens.loginEpoch()

@@ -63,3 +63,34 @@ func TestConfigureSessionInstallsMemoryGuidance(t *testing.T) {
 		t.Fatalf("memory guidance leaked into Config.SystemPromptAppend: %q", cfg.SystemPromptAppend)
 	}
 }
+
+func TestConfigureSessionInstallsPersonalizationMainPrompt(t *testing.T) {
+	isolateConfigDir(t)
+	app := New(&recordingSink{})
+	if _, err := app.SavePersonalizationSettings(PersonalizationSettings{
+		Style:         PersonalizationStyleEfficient,
+		Emoji:         PersonalizationLevelReduced,
+		HeadingsLists: PersonalizationLevelEnhanced,
+	}); err != nil {
+		t.Fatalf("SavePersonalizationSettings() error = %v", err)
+	}
+
+	ws := t.TempDir()
+	sctx := host.SessionContext{
+		ID:       "sess_personalization_prompt",
+		Approver: host.NewAsyncApprover(func(string, any) {}, ws),
+		Emit:     func(string, any) {},
+	}
+	cfg := engine.Config{CWD: ws, PermissionMode: "interactive"}
+	var opts engine.Options
+	app.configureSession(sctx, &cfg, &opts)
+
+	for _, want := range []string{"高效务实", "不使用 emoji", "标题和小节"} {
+		if !strings.Contains(opts.MainSystemPromptAppend, want) {
+			t.Fatalf("MainSystemPromptAppend missing %q:\n%s", want, opts.MainSystemPromptAppend)
+		}
+		if strings.Contains(cfg.SystemPromptAppend, want) {
+			t.Fatalf("personalization prompt leaked into Config.SystemPromptAppend: %q", cfg.SystemPromptAppend)
+		}
+	}
+}
