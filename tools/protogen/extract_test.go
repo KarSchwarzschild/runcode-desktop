@@ -90,6 +90,8 @@ func TestMatchGroupLongestPrefix(t *testing.T) {
 		{"EventTurnEnd", "Event"},
 		{"DecisionAllow", "Decision"},
 		{"ErrCodeBusy", "ErrCode"},
+		{"PersonalizationStyleDefault", "PersonalizationStyle"},
+		{"PersonalizationLevelEnhanced", "PersonalizationLevel"},
 		{"CommandQuery", ""},
 	}
 	for _, c := range cases {

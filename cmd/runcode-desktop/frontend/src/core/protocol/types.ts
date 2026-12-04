@@ -162,6 +162,30 @@ export const MemoryScopes = {
 // MemoryScope is the closed set of memory scopes — unknown values are a client bug.
 export type MemoryScope = (typeof MemoryScopes)[keyof typeof MemoryScopes];
 
+// Mirrors the protocol.PersonalizationStyle* constants. Reply-style presets persisted in personalization settings.
+export const PersonalizationStyles = {
+  Default: 'default',
+  Direct: 'direct',
+  Efficient: 'efficient',
+  Friendly: 'friendly',
+  Imaginative: 'imaginative',
+  Professional: 'professional',
+  Sarcastic: 'sarcastic',
+} as const;
+
+// PersonalizationStyle is the closed set of reply-style presets.
+export type PersonalizationStyle = (typeof PersonalizationStyles)[keyof typeof PersonalizationStyles];
+
+// Mirrors the protocol.PersonalizationLevel* constants. Intensity values for adjustable personalization dimensions.
+export const PersonalizationLevels = {
+  Default: 'default',
+  Enhanced: 'enhanced',
+  Reduced: 'reduced',
+} as const;
+
+// PersonalizationLevel is the closed set of personalization intensity values.
+export type PersonalizationLevel = (typeof PersonalizationLevels)[keyof typeof PersonalizationLevels];
+
 // Mirrors protocol.AgentInfo. AgentInfo is one sub-agent for the UI's sub-agent manager.
 export interface AgentInfo {
   name: string;
@@ -571,6 +595,16 @@ export interface PermissionRequest {
   harmReason?: string;
   samplingServer?: string;
   allowedDecisions?: string[] | null;
+}
+
+// Mirrors protocol.PersonalizationSettings. PersonalizationSettings controls reply style and formatting preferences.
+export interface PersonalizationSettings {
+  style: string;
+  friendliness: string;
+  enthusiasm: string;
+  emoji: string;
+  visualization: string;
+  headingsLists: string;
 }
 
 // Mirrors protocol.PlanApproveRequest. PlanApproveRequest 是用户点"确认执行"时提交的东西：编辑后的最终清单，加上执行阶段 要切换到的权限模式（沿用原先那张三选一卡片的语义：交互 / 智能）。

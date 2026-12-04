@@ -45,6 +45,9 @@ export type {
   MemoryInfo,
   MemoryScope,
   SaveMemoryRequest,
+  PersonalizationSettings,
+  PersonalizationStyle,
+  PersonalizationLevel,
   OutputLine,
   PassportModel,
   PassportStatus,
@@ -120,6 +123,7 @@ export type { EventMap } from './protocol/events'
 export {
   getQuestion, forkQuestion, submitQuestion,
   getModelContextSettings, saveModelContextSettings,
+  getPersonalizationSettings, savePersonalizationSettings,
   activeTenant,
   compact,
   contextAuditStatus,

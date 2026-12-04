@@ -217,6 +217,16 @@ var constGroupSpecs = []constGroupSpec{
 		doc:      "Scopes for agent memory.md (user-global vs project-local).",
 		unionDoc: "MemoryScope is the closed set of memory scopes — unknown values are a client bug.",
 	},
+	{
+		goPrefix: "PersonalizationStyle", constName: "PersonalizationStyles", unionName: "PersonalizationStyle", open: false,
+		doc:      "Reply-style presets persisted in personalization settings.",
+		unionDoc: "PersonalizationStyle is the closed set of reply-style presets.",
+	},
+	{
+		goPrefix: "PersonalizationLevel", constName: "PersonalizationLevels", unionName: "PersonalizationLevel", open: false,
+		doc:      "Intensity values for adjustable personalization dimensions.",
+		unionDoc: "PersonalizationLevel is the closed set of personalization intensity values.",
+	},
 }
 
 // constExemptTypes names constant types that are transport metadata rather than
